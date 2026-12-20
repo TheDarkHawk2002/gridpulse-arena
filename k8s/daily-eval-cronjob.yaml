@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: daily-eval-pvc
+  namespace: gridpulse
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gridpulse-daily-eval
+  namespace: gridpulse
+  labels:
+    app.kubernetes.io/name: gridpulse-daily-eval
+spec:
+  # Laeuft 1x taeglich um 07:00 UTC (08:00 MEZ) und beendet den Pod danach sofort wieder (0% Dauerlast)
+  schedule: "0 7 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 300
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: gridpulse-daily-eval
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: daily-tracker
+              image: gridpulse-arena-backend:latest
+              imagePullPolicy: IfNotPresent
+              command:
+                - python
+                - -c
+                - "from pathlib import Path; from app.daily_tracker import run_daily_cycle; print(run_daily_cycle(Path('/data')))"
+              resources:
+                requests:
+                  memory: "128Mi"
+                  cpu: "100m"
+                limits:
+                  memory: "512Mi"
+                  cpu: "500m"
+              volumeMounts:
+                - name: eval-data
+                  mountPath: /data
+          volumes:
+            - name: eval-data
+              persistentVolumeClaim:
+                claimName: daily-eval-pvc
