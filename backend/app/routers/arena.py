@@ -20,12 +20,71 @@ from app.schemas import (
     AnomalyItem,
     ArenaCompareResponse,
     CsvAnalysisResponse,
+    EnergyMixSnapshot,
     EnergyPoint,
+    PriceHeatmapCell,
     StockImpactResponse,
     StockSeriesPoint,
 )
 
 router = APIRouter()
+
+_DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+
+def _build_energy_mix(rows: list[EnergyHourly]) -> EnergyMixSnapshot | None:
+    valid = [r for r in rows if r.load_mwh is not None and r.load_mwh > 0]
+    if not valid:
+        return None
+    latest = valid[-1]
+    solar = max(0.0, float(latest.solar_mwh or 0.0)) / 1000.0
+    wind_on = max(0.0, float(latest.wind_onshore_mwh or 0.0)) / 1000.0
+    wind_off = max(0.0, float(latest.wind_offshore_mwh or 0.0)) / 1000.0
+    total = float(latest.load_mwh) / 1000.0
+    renew = solar + wind_on + wind_off
+    conv = max(0.0, total - renew)
+    share = round((renew / total) * 100.0, 1) if total > 0 else 0.0
+    return EnergyMixSnapshot(
+        solar_gw=round(solar, 2),
+        wind_onshore_gw=round(wind_on, 2),
+        wind_offshore_gw=round(wind_off, 2),
+        conventional_gw=round(conv, 2),
+        total_load_gw=round(total, 2),
+        renewable_share_pct=share,
+    )
+
+
+def _build_price_heatmap(db: Session) -> list[PriceHeatmapCell]:
+    all_rows = db.execute(select(EnergyHourly).order_by(EnergyHourly.ts_utc.asc())).scalars().all()
+    if not all_rows:
+        return []
+    df = pd.DataFrame(
+        [
+            {
+                "ts_utc": r.ts_utc.replace(tzinfo=timezone.utc) if r.ts_utc.tzinfo is None else r.ts_utc,
+                "price": r.price_eur_mwh,
+                "load": r.load_mwh,
+            }
+            for r in all_rows
+            if r.price_eur_mwh is not None and r.load_mwh is not None
+        ]
+    )
+    if df.empty:
+        return []
+    berlin = pd.to_datetime(df["ts_utc"], utc=True).dt.tz_convert("Europe/Berlin")
+    df["dow"] = berlin.dt.dayofweek
+    df["hour"] = berlin.dt.hour
+    grp = df.groupby(["dow", "hour"], as_index=False).agg(price=("price", "mean"), load=("load", "mean"))
+    return [
+        PriceHeatmapCell(
+            day_idx=int(row["dow"]),
+            day_label=_DAY_LABELS[int(row["dow"])],
+            hour=int(row["hour"]),
+            avg_price_eur_mwh=round(float(row["price"]), 1),
+            avg_load_gw=round(float(row["load"]) / 1000.0, 1),
+        )
+        for _, row in grp.iterrows()
+    ]
 
 
 @router.get("/api/arena/compare", response_model=ArenaCompareResponse, tags=["ML Arena"])
@@ -68,12 +127,16 @@ def arena_compare(
 
     scorecards = compute_scorecards_from_db(db)
     future_24h, key_preds = forecast_next_24h(db)
+    energy_mix = _build_energy_mix(energy_rows)
+    price_heatmap = _build_price_heatmap(db)
     winner = scorecards[0].label if scorecards else "Noch kein Modell trainiert"
-    note = "Chronologischer 75/25-Split ohne Data Leakage · +24h Prognose mit 90%-Band & Feiertags-Kalender"
+    note = "75/25 Split · +24h Prognose · 90%-Band"
     return ArenaCompareResponse(
         points=points,
         future_24h=future_24h,
         key_predictions=key_preds,
+        energy_mix=energy_mix,
+        price_heatmap=price_heatmap,
         scorecards=scorecards,
         winner=winner,
         summary_note=note,

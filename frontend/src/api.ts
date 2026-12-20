@@ -53,10 +53,29 @@ export interface KeyPredictions {
   grid_status: "Entspannt" | "Erhoehte Last" | "Preisspitzen-Risiko";
 }
 
+export interface EnergyMixSnapshot {
+  solar_gw: number;
+  wind_onshore_gw: number;
+  wind_offshore_gw: number;
+  conventional_gw: number;
+  total_load_gw: number;
+  renewable_share_pct: number;
+}
+
+export interface PriceHeatmapCell {
+  day_idx: number;
+  day_label: string;
+  hour: number;
+  avg_price_eur_mwh: number;
+  avg_load_gw: number;
+}
+
 export interface ArenaCompareResponse {
   points: EnergyPoint[];
   future_24h: FutureForecastPoint[];
   key_predictions: KeyPredictions | null;
+  energy_mix: EnergyMixSnapshot | null;
+  price_heatmap: PriceHeatmapCell[];
   scorecards: ModelScorecard[];
   winner: string;
   summary_note: string;
@@ -151,6 +170,9 @@ export interface BessStrategyScorecard {
   strategy_id: string;
   label: string;
   total_pnl_eur: number;
+  gross_pnl_eur: number;
+  fee_cost_eur: number;
+  degradation_cost_eur: number;
   capture_rate_pct: number;
   sharpe_ratio: number;
   max_drawdown_eur: number;
@@ -243,13 +265,13 @@ export const api = {
   health: () => fetchJson<HealthResponse>("/api/health"),
   sync: () => fetchJson("/api/sync", { method: "POST" }),
   arenaCompare: (hours: number) => fetchJson<ArenaCompareResponse>(`/api/arena/compare?hours=${hours}`),
-  anomalies: (limit = 40) => fetchJson<AnomalyItem[]>(`/api/anomalies?limit=${limit}`),
+  anomalies: (limit = 60) => fetchJson<AnomalyItem[]>(`/api/anomalies?limit=${limit}`),
   stocksImpact: () => fetchJson<StockImpactResponse>("/api/stocks/impact"),
   stocksSeries: (ticker: string) =>
     fetchJson<StockSeriesPoint[]>(`/api/stocks/series?ticker=${encodeURIComponent(ticker)}`),
-  tradingBess: (capacityMwh: number, feeEurMwh: number, degradationEurMwh = 8) =>
+  tradingBess: (capacityMwh: number, feeEurMwh: number, degradationEurMwh = 8, maxDailyCycles = 1.5) =>
     fetchJson<BessSimulationResponse>(
-      `/api/trading/bess?capacity_mwh=${capacityMwh}&power_mw=${Math.round(capacityMwh / 2)}&fee_eur_mwh=${feeEurMwh}&degradation_eur_mwh=${degradationEurMwh}`
+      `/api/trading/bess?capacity_mwh=${capacityMwh}&power_mw=${Math.round(capacityMwh / 2)}&fee_eur_mwh=${feeEurMwh}&degradation_eur_mwh=${degradationEurMwh}&max_daily_cycles=${maxDailyCycles}`
     ),
   weatherAblation: () => fetchJson<WeatherAblationResponse>("/api/weather/ablation"),
   opsStatus: () => fetchJson<OpsStatusResponse>("/api/ops/status"),

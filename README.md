@@ -10,15 +10,16 @@ Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte C
 
 ## Was die Anwendung zeigt
 
-### 1. Prognose-Arena & +24h-Zukunftsprognose (SMARD Filter 411 vs. PyTorch & Ensemble)
-Chronologischer 75/25-Split ohne Data Leakage (20 kausale Lag-, Trend-, zyklische Kalender- & **exakte DE-Feiertags-Features**) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **PyTorch Residual-Netz (`GridLoadMLP`)** erreicht ohne Wetterdaten `3,22 %` MAPE (`R² 0,931`) gegenüber der offiziellen Netzbetreiber-Prognose (`2,86 %` MAPE, `R² 0,948`) und halbiert den Fehler der Naive-24h-Baseline (`6,69 %`). Zusätzlich berechnet die App eine gecachte **+24h-Zukunftsprognose mit 90%-Konfidenzband** und hebt die wichtigsten **Key Predictions** direkt hervor.
+### 1. Prognose-Arena, Live-Strommix & EPEX-Preis-Heatmap (`Mo–So × 24h`)
+Chronologischer 75/25-Split ohne Data Leakage (20 kausale Lag-, Trend-, zyklische Kalender- & **exakte DE-Feiertags-Features**) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **PyTorch Residual-Netz (`GridLoadMLP`)** erreicht ohne Wetterdaten `3,22 %` MAPE (`R² 0,931`) gegenüber der offiziellen Netzbetreiber-Prognose (`2,86 %` MAPE, `R² 0,948`) und halbiert den Fehler der Naive-24h-Baseline (`6,69 %`). Zusätzlich zeigt der Tab eine **+24h-Zukunftsprognose mit 90%-Korridor**, den **Live-Strommix (Wind Onshore/Offshore, Solar, Residuallast)** sowie eine visuelle **EPEX-Preis-Heatmap (Wochentag × 00–23 Uhr MEZ)**.
 
 ![Key Predictions und 24h-Prognose](docs/screenshots/01b_prognose_arena_header.png)
 ![Modell-Ranking und Strompreis](docs/screenshots/01_prognose_arena.png)
 
 ### 2. Energy Trading Desk: HiGHS-LP Batteriespeicher-Arbitrage (BESS) & Open-Meteo Wetter-Ablation
 Optimiert einen **10 MW / 20 MWh LFP-Batteriespeicher** mathematisch exakt via **Linear Programming (`scipy.optimize.linprog` / HiGHS)** unter realen physikalischen Grenzen (`SoC 10–90 %`, symmetrischer Wirkungsgrad $\eta = \sqrt{0{,}88}$, `8 €/MWh` LFP-Degradation, einstellbare Gebühren, max. `1,5` Zyklen/Tag & End-of-Day-SoC-Neutralität) in einem **Expanding Walk-Forward Backtest** ohne Look-Ahead:
-- **ML-Prognose + HiGHS LP-Bot (20 echte EPEX-Tage):** **+21.813,71 € P&L** · **60,9 % Capture Rate** · **Sharpe 7,51** · **VaR 95 %: -98,33 €** · **Max DD: -244,73 €** · **18,5 Zyklen**
+- **ML-Prognose + HiGHS LP-Bot (20 echte EPEX-Tage):** **+21.813,71 € Netto-P&L** (`Brutto 25.439,82 € − Fee 1.262,44 € − LFP 2.363,64 €`) · **60,9 % Capture Rate** · **Sharpe 7,51** · **VaR 95 %: -98,33 €** · **18,5 Zyklen**
+- **Interaktive Desk-Tools:** Live-Umschalter für Speicher (`10/20/40 MWh`), Gebühr (`0/2/5 €`), LFP-Degradation (`0/8/12 €`) & Zyklen-Cap (`1.0/1.5/2.0/Tag`) + **1-Klick CSV-Export** des 24h-LP-Fahrplans.
 - **Fester Zeitplan-Bot (identische LP-Physik):** +9.965,98 € P&L · 27,8 % Capture Rate · VaR 95 %: -371,15 € · 30,0 Zyklen
 - **24h HiGHS LP-Dispatch & Ladezustand (SoC %):** Synchronisierter Stunden-Chart zeigt Laden im Preistal, Entladen im Abendpeak und Rückkehr auf den Start-SoC.
 - **Open-Meteo Live-Wetter-Ablation:** Echte stündliche DE-Wetterdaten (`Temp`, `Wind 100m`, `Solar`, `Residuallast`) verbessern den Last-MAE im A/B-Test von `2,158 GW` auf `2,069 GW` (**`+4,11 %`**).

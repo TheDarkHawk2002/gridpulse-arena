@@ -61,6 +61,9 @@ def _build_strategy_metrics(
     daily_pnls: list[float],
     total_cycles: float,
     perfect_pnl: float,
+    gross_pnl: float = 0.0,
+    fee_cost: float = 0.0,
+    deg_cost: float = 0.0,
 ) -> BessStrategyScorecard:
     arr = np.array(daily_pnls, dtype=float)
     total_pnl = float(np.sum(arr))
@@ -83,6 +86,9 @@ def _build_strategy_metrics(
         strategy_id=strategy_id,
         label=label,
         total_pnl_eur=round(total_pnl, 2),
+        gross_pnl_eur=round(gross_pnl, 2),
+        fee_cost_eur=round(fee_cost, 2),
+        degradation_cost_eur=round(deg_cost, 2),
         capture_rate_pct=round(capture, 1),
         sharpe_ratio=round(sharpe, 2),
         max_drawdown_eur=round(max_dd, 2),
@@ -191,6 +197,9 @@ def run_bess_simulation(
     pnls_ml: list[float] = []
     pnls_rule: list[float] = []
     cyc_opt = cyc_ml = cyc_rule = 0.0
+    gross_opt = gross_ml = gross_rule = 0.0
+    fee_opt = fee_ml = fee_rule = 0.0
+    deg_opt = deg_ml = deg_rule = 0.0
     daily_points: list[BessDailyPnlPoint] = []
     latest_dispatch: list[BessHourlyDispatchPoint] = []
     latest_day_date = None
@@ -227,6 +236,15 @@ def run_bess_simulation(
         cyc_opt += res_opt.cycles_used
         cyc_ml += res_ml.cycles_used
         cyc_rule += res_rule.cycles_used
+        gross_opt += res_opt.gross_arbitrage_eur
+        gross_ml += res_ml.gross_arbitrage_eur
+        gross_rule += res_rule.gross_arbitrage_eur
+        fee_opt += res_opt.fee_cost_eur
+        fee_ml += res_ml.fee_cost_eur
+        fee_rule += res_rule.fee_cost_eur
+        deg_opt += res_opt.degradation_cost_eur
+        deg_ml += res_ml.degradation_cost_eur
+        deg_rule += res_rule.degradation_cost_eur
 
         cum_opt += res_opt.pnl_eur
         cum_ml += res_ml.pnl_eur
@@ -266,9 +284,9 @@ def run_bess_simulation(
 
     perfect_total = float(sum(pnls_opt))
     scorecards = [
-        _build_strategy_metrics("ml_bot", "ML-Prognose + HiGHS LP-Bot", pnls_ml, cyc_ml, perfect_total),
-        _build_strategy_metrics("rule_bot", "Fester Zeitplan-Bot (Regel)", pnls_rule, cyc_rule, perfect_total),
-        _build_strategy_metrics("perfect_foresight", "Perfect Foresight (LP-Optimum)", pnls_opt, cyc_opt, perfect_total),
+        _build_strategy_metrics("ml_bot", "ML-Prognose + HiGHS LP", pnls_ml, cyc_ml, perfect_total, gross_ml, fee_ml, deg_ml),
+        _build_strategy_metrics("rule_bot", "Fester Zeitplan (Regel)", pnls_rule, cyc_rule, perfect_total, gross_rule, fee_rule, deg_rule),
+        _build_strategy_metrics("perfect_foresight", "Perfect Foresight (Optimum)", pnls_opt, cyc_opt, perfect_total, gross_opt, fee_opt, deg_opt),
     ]
 
     result = BessSimulationResponse(

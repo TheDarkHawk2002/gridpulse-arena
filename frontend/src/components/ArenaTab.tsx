@@ -1,6 +1,5 @@
 import {
   Area,
-  AreaChart,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -20,6 +19,20 @@ interface ArenaTabProps {
   onHoursChange: (hours: number) => void;
   showAllModels: boolean;
   onToggleAllModels: () => void;
+}
+
+function priceHeatColor(price: number, minP: number, maxP: number): string {
+  const ratio = maxP > minP ? Math.max(0, Math.min(1, (price - minP) / (maxP - minP))) : 0.5;
+  if (ratio < 0.35) {
+    const a = 0.25 + (0.35 - ratio) * 1.4;
+    return `rgba(16, 185, 129, ${a.toFixed(2)})`;
+  }
+  if (ratio < 0.7) {
+    const a = 0.18 + (ratio - 0.35) * 1.2;
+    return `rgba(245, 158, 11, ${a.toFixed(2)})`;
+  }
+  const a = 0.35 + (ratio - 0.7) * 1.8;
+  return `rgba(244, 63, 94, ${a.toFixed(2)})`;
 }
 
 export function ArenaTab({
@@ -58,42 +71,54 @@ export function ArenaTab({
   }));
 
   if (histPoints.length > 0 && futurePoints.length > 0) {
-    const lastHist = histPoints[histPoints.length - 1];
-    lastHist.future_gw = lastHist.load_gw;
+    histPoints[histPoints.length - 1].future_gw = histPoints[histPoints.length - 1].load_gw;
   }
 
   const combinedChart = [...histPoints, ...futurePoints];
+  const maxMape = Math.max(1, ...arena.scorecards.map((s) => s.mape_pct));
+
+  // Build 7x24 EPEX price heatmap matrix
+  const heatLookup = new Map<string, { price: number; load: number }>();
+  let minHeat = Infinity;
+  let maxHeat = -Infinity;
+  for (const c of arena.price_heatmap) {
+    heatLookup.set(`${c.day_idx}-${c.hour}`, { price: c.avg_price_eur_mwh, load: c.avg_load_gw });
+    if (c.avg_price_eur_mwh < minHeat) minHeat = c.avg_price_eur_mwh;
+    if (c.avg_price_eur_mwh > maxHeat) maxHeat = c.avg_price_eur_mwh;
+  }
+  const days = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+  const mix = arena.energy_mix;
+  const mixTotal = mix && mix.total_load_gw > 0 ? mix.total_load_gw : 1;
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              Stromverbrauch (GW): Ist vs. SMARD vs. +24h KI-Vorhersage
-            </h2>
-            <p className="text-xs text-slate-400">
-              Links: Backtest · Rechts von „JETZT“: 24h-Prognose mit 90%-Korridor &amp; DE-Feiertagskalender
-            </p>
+    <div className="space-y-5">
+      {/* Main Forecast Chart */}
+      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-sm font-semibold text-white">Last (GW) &amp; +24h Prognose</h2>
+            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+              90%-Band
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               onClick={onToggleAllModels}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium ring-1 ${
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium ring-1 transition ${
                 showAllModels
                   ? "bg-purple-500/20 text-purple-300 ring-purple-500/40"
-                  : "bg-slate-800/80 text-slate-400 ring-slate-700 hover:text-white"
+                  : "bg-slate-900 text-slate-400 ring-slate-800 hover:text-white"
               }`}
             >
-              {showAllModels ? "Alle Modelle: AN" : "+ PyTorch / HGB einzeln"}
+              {showAllModels ? "Alle Modelle" : "+ PyTorch / HGB"}
             </button>
             <div className="flex rounded-lg bg-slate-950 p-0.5 ring-1 ring-slate-800">
               {[48, 96, 168].map((h) => (
                 <button
                   key={h}
                   onClick={() => onHoursChange(h)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
                     hours === h ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
                   }`}
                 >
@@ -104,132 +129,81 @@ export function ArenaTab({
           </div>
         </div>
 
-        <div className="h-[360px] w-full">
+        <div className="h-[340px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={combinedChart} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+            <ComposedChart data={combinedChart} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="futureBand" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#10b981" stopOpacity={0.28} />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity={0.05} />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity={0.04} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-              <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} minTickGap={34} />
-              <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} domain={["auto", "auto"]} unit=" GW" width={58} />
+              <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 10 }} minTickGap={34} />
+              <YAxis tick={{ fill: "#94a3b8", fontSize: 10 }} domain={["auto", "auto"]} unit=" GW" width={54} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
-              <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+              <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
               {splitLabel && (
                 <ReferenceLine
                   x={splitLabel}
                   stroke="#10b981"
                   strokeDasharray="4 4"
-                  label={{
-                    value: "JETZT → +24h",
-                    position: "insideTopRight",
-                    fill: "#34d399",
-                    fontSize: 11,
-                    fontWeight: 600,
-                  }}
+                  label={{ value: "JETZT → +24h", position: "insideTopRight", fill: "#34d399", fontSize: 10, fontWeight: 600 }}
                 />
               )}
-              <Area
-                type="monotone"
-                dataKey="band_range"
-                name="90%-Prognoseband"
-                stroke="none"
-                fill="url(#futureBand)"
-              />
-              <Line
-                type="monotone"
-                dataKey="load_gw"
-                name="Ist-Verbrauch"
-                stroke="#f8fafc"
-                strokeWidth={2.5}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                type="monotone"
-                dataKey="official_gw"
-                name="SMARD-Prognose"
-                stroke="#38bdf8"
-                strokeWidth={1.8}
-                strokeDasharray="5 4"
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                type="monotone"
-                dataKey="ensemble_gw"
-                name="Ensemble (Backtest)"
-                stroke="#10b981"
-                strokeWidth={2.2}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                type="monotone"
-                dataKey="future_gw"
-                name="+24h Vorhersage"
-                stroke="#34d399"
-                strokeWidth={3}
-                strokeDasharray="6 3"
-                dot={false}
-                isAnimationActive={false}
-              />
+              <Area type="monotone" dataKey="band_range" name="90%-Band" stroke="none" fill="url(#futureBand)" />
+              <Line type="monotone" dataKey="load_gw" name="Ist" stroke="#f8fafc" strokeWidth={2.4} dot={false} isAnimationActive={false} />
+              <Line type="monotone" dataKey="official_gw" name="SMARD" stroke="#38bdf8" strokeWidth={1.7} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+              <Line type="monotone" dataKey="ensemble_gw" name="Ensemble" stroke="#10b981" strokeWidth={2} dot={false} isAnimationActive={false} />
+              <Line type="monotone" dataKey="future_gw" name="+24h KI" stroke="#34d399" strokeWidth={2.8} strokeDasharray="6 3" dot={false} isAnimationActive={false} />
               {showAllModels && (
-                <Line
-                  type="monotone"
-                  dataKey="pytorch_gw"
-                  name="PyTorch Residual-Netz"
-                  stroke="#c084fc"
-                  strokeWidth={1.6}
-                  dot={false}
-                  isAnimationActive={false}
-                />
+                <Line type="monotone" dataKey="pytorch_gw" name="PyTorch" stroke="#c084fc" strokeWidth={1.6} dot={false} isAnimationActive={false} />
               )}
               {showAllModels && (
-                <Line
-                  type="monotone"
-                  dataKey="hgb_gw"
-                  name="HistGradientBoosting"
-                  stroke="#f59e0b"
-                  strokeWidth={1.6}
-                  dot={false}
-                  isAnimationActive={false}
-                />
+                <Line type="monotone" dataKey="hgb_gw" name="HGB" stroke="#f59e0b" strokeWidth={1.6} dot={false} isAnimationActive={false} />
               )}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">Modell-Ranking (gleiches Testfenster)</h3>
-            <span className="text-[11px] text-slate-400">kleinerer Fehler = besser</span>
+      {/* Model Ranking + Live Energy Mix & Price */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-white">Modell-Ranking</h3>
+            <span className="font-mono text-[11px] text-slate-500">n = {arena.scorecards[0]?.samples ?? 0}h</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+              <thead className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="py-2 pr-2">Modell</th>
                   <th className="py-2 pr-2">MAPE</th>
-                  <th className="py-2 pr-2">MAE (GW)</th>
+                  <th className="py-2 pr-2">MAE</th>
                   <th className="py-2">R²</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-slate-800/50">
                 {arena.scorecards.map((c, idx) => (
-                  <tr key={c.model_name} className={idx === 0 ? "bg-emerald-500/10" : ""}>
-                    <td className="py-2.5 pr-2 font-medium text-slate-100">
-                      {idx === 0 && <span className="mr-1.5 text-emerald-400">★</span>}
+                  <tr key={c.model_name} className={idx === 0 ? "bg-emerald-500/8" : ""}>
+                    <td className="py-2 pr-2 font-medium text-slate-100">
+                      {idx === 0 && <span className="mr-1 text-emerald-400">★</span>}
                       {c.label}
                     </td>
-                    <td className="py-2.5 pr-2 font-mono font-semibold text-white">{c.mape_pct} %</td>
-                    <td className="py-2.5 pr-2 font-mono text-slate-300">{(c.mae_mwh / 1000).toFixed(2)} GW</td>
-                    <td className="py-2.5 font-mono text-emerald-300">{c.r2_score}</td>
+                    <td className="py-2 pr-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-11 font-mono font-semibold text-white">{c.mape_pct}%</span>
+                        <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-slate-800 sm:block">
+                          <div
+                            className={`h-full rounded-full ${idx <= 1 ? "bg-emerald-400" : idx <= 3 ? "bg-sky-400" : "bg-slate-500"}`}
+                            style={{ width: `${Math.min(100, (c.mape_pct / maxMape) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2 pr-2 font-mono text-slate-300">{(c.mae_mwh / 1000).toFixed(2)} GW</td>
+                    <td className="py-2 font-mono text-emerald-300">{c.r2_score}</td>
                   </tr>
                 ))}
               </tbody>
@@ -237,54 +211,101 @@ export function ArenaTab({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-          <h3 className="mb-4 text-sm font-semibold text-white">Strompreis (€/MWh) &amp; Erneuerbare (%)</h3>
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={histPoints}>
-                <defs>
-                  <linearGradient id="renewFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 10 }} minTickGap={35} />
-                <YAxis yAxisId="left" tick={{ fill: "#f59e0b", fontSize: 10 }} width={40} />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  domain={[0, 100]}
-                  tick={{ fill: "#10b981", fontSize: 10 }}
-                  unit="%"
-                  width={42}
-                />
-                <Tooltip contentStyle={TOOLTIP_STYLE} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Area
-                  yAxisId="right"
-                  type="monotone"
-                  dataKey="renewable_share_pct"
-                  name="Erneuerbare (%)"
-                  stroke="#10b981"
-                  fill="url(#renewFill)"
-                  isAnimationActive={false}
-                />
-                <Line
-                  yAxisId="left"
-                  type="monotone"
-                  dataKey="price_eur_mwh"
-                  name="Strompreis (€/MWh)"
-                  stroke="#f59e0b"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
+          {mix && (
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-white">Live-Strommix</h3>
+                <span className="font-mono text-xs text-emerald-300">
+                  {mix.renewable_share_pct}% Grün · {mix.total_load_gw} GW
+                </span>
+              </div>
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-800">
+                <div style={{ width: `${(mix.wind_onshore_gw / mixTotal) * 100}%` }} className="bg-sky-400" title={`Wind Onshore: ${mix.wind_onshore_gw} GW`} />
+                <div style={{ width: `${(mix.wind_offshore_gw / mixTotal) * 100}%` }} className="bg-indigo-400" title={`Wind Offshore: ${mix.wind_offshore_gw} GW`} />
+                <div style={{ width: `${(mix.solar_gw / mixTotal) * 100}%` }} className="bg-amber-400" title={`Solar: ${mix.solar_gw} GW`} />
+                <div style={{ width: `${(mix.conventional_gw / mixTotal) * 100}%` }} className="bg-slate-600" title={`Residuallast: ${mix.conventional_gw} GW`} />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-400" />Wind On {mix.wind_onshore_gw} GW</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-indigo-400" />Offshore {mix.wind_offshore_gw} GW</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" />Solar {mix.solar_gw} GW</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-500" />Residual {mix.conventional_gw} GW</span>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              EPEX (€/MWh) &amp; Grünstrom (%)
+            </h3>
+            <div className="h-44 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={histPoints}>
+                  <defs>
+                    <linearGradient id="renewFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#10b981" stopOpacity={0.32} />
+                      <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 10 }} minTickGap={35} />
+                  <YAxis yAxisId="left" tick={{ fill: "#f59e0b", fontSize: 10 }} width={36} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: "#10b981", fontSize: 10 }} unit="%" width={38} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
+                  <Area yAxisId="right" type="monotone" dataKey="renewable_share_pct" name="Grün (%)" stroke="#10b981" fill="url(#renewFill)" isAnimationActive={false} />
+                  <Line yAxisId="left" type="monotone" dataKey="price_eur_mwh" name="EPEX (€)" stroke="#f59e0b" strokeWidth={2} dot={false} isAnimationActive={false} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* EPEX Intraday Price Heatmap (Weekday x 00-23h) */}
+      {arena.price_heatmap.length > 0 && (
+        <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-white">EPEX Preis-Heatmap (Ø €/MWh · MEZ)</h3>
+            <div className="flex items-center gap-2 text-[10px] text-slate-400">
+              <span>{Math.round(minHeat)} €</span>
+              <span className="h-2 w-20 rounded-full bg-gradient-to-r from-emerald-500/70 via-amber-500/60 to-rose-500/80" />
+              <span>{Math.round(maxHeat)} €</span>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <div className="min-w-[660px]">
+              <div className="mb-1 grid grid-cols-[36px_repeat(24,minmax(0,1fr))] gap-1 text-center font-mono text-[9px] text-slate-500">
+                <span />
+                {Array.from({ length: 24 }, (_, h) => (
+                  <span key={h}>{String(h).padStart(2, "0")}</span>
+                ))}
+              </div>
+              <div className="space-y-1">
+                {days.map((dayLabel, dIdx) => (
+                  <div key={dayLabel} className="grid grid-cols-[36px_repeat(24,minmax(0,1fr))] items-center gap-1">
+                    <span className="text-[11px] font-medium text-slate-400">{dayLabel}</span>
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const cell = heatLookup.get(`${dIdx}-${h}`);
+                      const price = cell?.price ?? 0;
+                      return (
+                        <div
+                          key={h}
+                          title={cell ? `${dayLabel} ${String(h).padStart(2, "0")}:00 · Ø ${price} €/MWh · ${cell.load} GW` : "–"}
+                          style={{ backgroundColor: cell ? priceHeatColor(price, minHeat, maxHeat) : "#0f172a" }}
+                          className="flex h-6 items-center justify-center rounded font-mono text-[9px] font-medium text-white/90 transition hover:ring-1 hover:ring-white/60"
+                        >
+                          {cell ? Math.round(price) : ""}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

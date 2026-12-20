@@ -37,6 +37,10 @@ def test_bess_lp_respects_all_physical_constraints():
     assert np.all(res.soc_pct_trajectory <= params.max_soc_ratio * 100.0 + 0.15)
     assert res.cycles_used <= params.max_daily_cycles + 1e-4
     assert res.soc_end_mwh >= soc_start - 1e-3
+    # Exact P&L bridge accounting identity: Gross - Fee - Degradation == Net P&L
+    assert abs((res.gross_arbitrage_eur - res.fee_cost_eur - res.degradation_cost_eur) - res.pnl_eur) < 0.05
+    assert res.fee_cost_eur > 0.0
+    assert res.degradation_cost_eur > 0.0
 
 
 def test_bess_lp_skips_unprofitable_flat_day():

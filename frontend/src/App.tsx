@@ -32,12 +32,13 @@ export default function App() {
   const [stockImpact, setStockImpact] = useState<StockImpactResponse | null>(null);
   const [selectedTicker, setSelectedTicker] = useState<string>("RWE.DE");
   const [stockSeries, setStockSeries] = useState<StockSeriesPoint[]>([]);
-  const [agentQuestion, setAgentQuestion] = useState<string>(PRESET_QUESTIONS[0]);
+  const [agentQuestion, setAgentQuestion] = useState<string>(PRESET_QUESTIONS[0].query);
   const [agentReport, setAgentReport] = useState<AgentReport | null>(null);
   const [csvResult, setCsvResult] = useState<CsvAnalysisResponse | null>(null);
   const [bessCap, setBessCap] = useState<number>(20);
   const [bessFee, setBessFee] = useState<number>(2);
   const [bessDeg, setBessDeg] = useState<number>(8);
+  const [bessCycles, setBessCycles] = useState<number>(1.5);
   const [bess, setBess] = useState<BessSimulationResponse | null>(null);
   const [weather, setWeather] = useState<WeatherAblationResponse | null>(null);
   const [ops, setOps] = useState<OpsStatusResponse | null>(null);
@@ -53,7 +54,7 @@ export default function App() {
       const [h, a, an, st] = await Promise.all([
         api.health(),
         api.arenaCompare(selectedHours),
-        api.anomalies(40),
+        api.anomalies(60),
         api.stocksImpact(),
       ]);
       setHealth(h);
@@ -72,28 +73,19 @@ export default function App() {
   }, [hours]);
 
   useEffect(() => {
-    void api
-      .stocksSeries(selectedTicker)
-      .then(setStockSeries)
-      .catch(() => setStockSeries([]));
+    void api.stocksSeries(selectedTicker).then(setStockSeries).catch(() => setStockSeries([]));
   }, [selectedTicker, health?.stock_rows]);
 
   useEffect(() => {
     void api
-      .tradingBess(bessCap, bessFee, bessDeg)
+      .tradingBess(bessCap, bessFee, bessDeg, bessCycles)
       .then(setBess)
       .catch(() => setBess(null));
-  }, [bessCap, bessFee, bessDeg, health?.energy_rows]);
+  }, [bessCap, bessFee, bessDeg, bessCycles, health?.energy_rows]);
 
   useEffect(() => {
-    void api
-      .weatherAblation()
-      .then(setWeather)
-      .catch(() => setWeather(null));
-    void api
-      .opsStatus()
-      .then(setOps)
-      .catch(() => setOps(null));
+    void api.weatherAblation().then(setWeather).catch(() => setWeather(null));
+    void api.opsStatus().then(setOps).catch(() => setOps(null));
   }, [health?.energy_rows, agentReport?.generated_at]);
 
   async function handleSync() {
@@ -113,8 +105,7 @@ export default function App() {
     setAgentLoading(true);
     setError(null);
     try {
-      const rep = await api.runAgent(q);
-      setAgentReport(rep);
+      setAgentReport(await api.runAgent(q));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Agent-Fehler");
     } finally {
@@ -128,8 +119,9 @@ export default function App() {
       const val = Math.round(52000 + 8500 * Math.sin((i - 6) * (Math.PI / 12)) + (i % 5) * 240);
       lines.push(`${i},${val}`);
     }
-    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
-    const file = new File([blob], "beispiel_stromlast_48h.csv", { type: "text/csv" });
+    const file = new File([new Blob([lines.join("\n")], { type: "text/csv" })], "beispiel_stromlast_48h.csv", {
+      type: "text/csv",
+    });
     try {
       setCsvResult(await api.analyzeCsv(file));
     } catch (e) {
@@ -150,14 +142,20 @@ export default function App() {
         onSync={() => void handleSync()}
       />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
+      <main className="mx-auto max-w-7xl space-y-5 px-6 py-5">
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200">
             {error}
           </div>
         )}
 
-        <HeroKpis kp={arena?.key_predictions} topScore={arena?.scorecards[0]} health={health} stockImpact={stockImpact} />
+        <HeroKpis
+          kp={arena?.key_predictions}
+          scorecards={arena?.scorecards}
+          health={health}
+          bess={bess}
+          onJumpToTrading={() => setTab("trading")}
+        />
 
         {loading && !arena && (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-12 text-center text-sm text-slate-400">
@@ -185,6 +183,8 @@ export default function App() {
             onBessFeeChange={setBessFee}
             bessDeg={bessDeg}
             onBessDegChange={setBessDeg}
+            bessCycles={bessCycles}
+            onBessCyclesChange={setBessCycles}
           />
         )}
 

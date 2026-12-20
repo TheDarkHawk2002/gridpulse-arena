@@ -1,14 +1,14 @@
 export type TabId = "arena" | "trading" | "stocks" | "agent" | "anomalies" | "csv";
 
 export const PRESET_QUESTIONS = [
-  "Aktuelle Strompreis-Anomalien, ML-Vergleich & Aktien-Einschaetzung",
-  "Wie reagieren RWE & BASF historisch auf Preisspitzen?",
-  "Wo gewinnt unser Ensemble gegen die SMARD-Prognose?",
-];
+  { label: "Markt & Aktien", query: "Aktuelle Strompreis-Anomalien, ML-Vergleich & Aktien-Einschaetzung" },
+  { label: "RWE & BASF", query: "Wie reagieren RWE & BASF historisch auf Preisspitzen?" },
+  { label: "PyTorch vs. SMARD", query: "Wo gewinnt unser PyTorch-Modell gegen die SMARD-Prognose?" },
+] as const;
 
 export const TOOLTIP_STYLE = {
-  backgroundColor: "#0b1220",
-  borderColor: "#334155",
+  backgroundColor: "#0a1020",
+  borderColor: "#1e293b",
   borderRadius: "10px",
   fontSize: 12,
 };
@@ -25,4 +25,14 @@ export function fmtTime(iso: string): string {
 
 export function toGw(mwh: number | null | undefined): number | null {
   return mwh == null ? null : Math.round((mwh / 1000) * 100) / 100;
+}
+
+export function downloadFile(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }

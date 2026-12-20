@@ -19,26 +19,18 @@ interface StocksTabProps {
   stockSeries: StockSeriesPoint[];
 }
 
-export function StocksTab({
-  stockImpact,
-  selectedTicker,
-  onSelectTicker,
-  stockSeries,
-}: StocksTabProps) {
+export function StocksTab({ stockImpact, selectedTicker, onSelectTicker, stockSeries }: StocksTabProps) {
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              {selectedTicker} Kurs vs. deutscher Strompreis
-            </h2>
-            <p className="text-xs text-slate-400">
-              Backtest-Trefferquote: <strong className="text-white">{stockImpact.backtest_hit_rate_pct} %</strong> ·
-              Ehrliches Ergebnis: kurzfristig dominiert Marktrauschen (keine Anlageberatung)
-            </p>
+    <div className="space-y-5">
+      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-sm font-semibold text-white">{selectedTicker} vs. EPEX</h2>
+            <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+              Backtest {stockImpact.backtest_hit_rate_pct}% · Rauschen · Keine Anlageberatung
+            </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1">
             {stockImpact.items.map((it) => (
               <button
                 key={it.ticker}
@@ -46,7 +38,7 @@ export function StocksTab({
                 className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
                   selectedTicker === it.ticker
                     ? "bg-indigo-600 text-white"
-                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    : "bg-slate-900 text-slate-400 ring-1 ring-slate-800 hover:text-white"
                 }`}
               >
                 {it.company_name.split(" ")[0]}
@@ -64,61 +56,43 @@ export function StocksTab({
               <YAxis yAxisId="right" orientation="right" tick={{ fill: "#f59e0b", fontSize: 10 }} />
               <Tooltip contentStyle={TOOLTIP_STYLE} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="close_price"
-                name={`${selectedTicker} (€)`}
-                stroke="#818cf8"
-                strokeWidth={2.5}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Area
-                yAxisId="right"
-                type="monotone"
-                dataKey="avg_price_eur_mwh"
-                name="Ø Strompreis (€/MWh)"
-                stroke="#f59e0b"
-                fill="#f59e0b"
-                fillOpacity={0.14}
-                isAnimationActive={false}
-              />
+              <Line yAxisId="left" type="monotone" dataKey="close_price" name={`${selectedTicker} (€)`} stroke="#818cf8" strokeWidth={2.4} dot={false} isAnimationActive={false} />
+              <Area yAxisId="right" type="monotone" dataKey="avg_price_eur_mwh" name="EPEX (€/MWh)" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.14} isAnimationActive={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-        <h3 className="mb-3 text-sm font-semibold text-white">Event-Study nach Preisspitzen &amp; Dunkelflauten</h3>
+      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
+        <h3 className="mb-3 text-sm font-semibold text-white">Event-Study</h3>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+            <thead className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="py-2 pr-3">Aktie</th>
                 <th className="py-2 pr-3">Kurs</th>
-                <th className="py-2 pr-3">Korr. Preis</th>
-                <th className="py-2 pr-3">Ø T+1 Spitze</th>
-                <th className="py-2 pr-3">Ø T+3 Spitze</th>
+                <th className="py-2 pr-3">Korr.</th>
+                <th className="py-2 pr-3">T+1</th>
+                <th className="py-2 pr-3">T+3</th>
                 <th className="py-2">Signal</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-slate-800/50">
               {stockImpact.items.map((s) => (
                 <tr key={s.ticker}>
                   <td className="py-2.5 pr-3 font-semibold text-white">
-                    {s.company_name} <span className="font-normal text-slate-500">({s.ticker})</span>
+                    {s.company_name} <span className="font-normal text-slate-500">{s.ticker}</span>
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-white">{s.latest_close.toFixed(2)} €</td>
                   <td className="py-2.5 pr-3 font-mono text-slate-300">{s.corr_with_price ?? "–"}</td>
                   <td className="py-2.5 pr-3 font-mono">
-                    {s.avg_return_1d_after_price_spike != null ? `${s.avg_return_1d_after_price_spike} %` : "–"}
+                    {s.avg_return_1d_after_price_spike != null ? `${s.avg_return_1d_after_price_spike}%` : "–"}
                   </td>
                   <td className="py-2.5 pr-3 font-mono">
-                    {s.avg_return_3d_after_price_spike != null ? `${s.avg_return_3d_after_price_spike} %` : "–"}
+                    {s.avg_return_3d_after_price_spike != null ? `${s.avg_return_3d_after_price_spike}%` : "–"}
                   </td>
                   <td className="py-2.5">
-                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
                       {s.signal_strength}
                     </span>
                   </td>

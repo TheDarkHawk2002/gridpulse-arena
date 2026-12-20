@@ -67,10 +67,29 @@ class KeyPredictions(BaseModel):
     grid_status: Literal["Entspannt", "Erhoehte Last", "Preisspitzen-Risiko"]
 
 
+class EnergyMixSnapshot(BaseModel):
+    solar_gw: float
+    wind_onshore_gw: float
+    wind_offshore_gw: float
+    conventional_gw: float
+    total_load_gw: float
+    renewable_share_pct: float
+
+
+class PriceHeatmapCell(BaseModel):
+    day_idx: int
+    day_label: str
+    hour: int
+    avg_price_eur_mwh: float
+    avg_load_gw: float
+
+
 class ArenaCompareResponse(BaseModel):
     points: list[EnergyPoint]
     future_24h: list[FutureForecastPoint] = []
     key_predictions: KeyPredictions | None = None
+    energy_mix: EnergyMixSnapshot | None = None
+    price_heatmap: list[PriceHeatmapCell] = []
     scorecards: list[ModelScorecard]
     winner: str
     summary_note: str
@@ -168,6 +187,9 @@ class BessStrategyScorecard(BaseModel):
     strategy_id: str
     label: str
     total_pnl_eur: float
+    gross_pnl_eur: float = 0.0
+    fee_cost_eur: float = 0.0
+    degradation_cost_eur: float = 0.0
     capture_rate_pct: float
     sharpe_ratio: float
     max_drawdown_eur: float

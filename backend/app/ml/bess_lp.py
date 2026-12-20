@@ -53,6 +53,9 @@ class DayDispatchResult:
     charge_mw: np.ndarray
     discharge_mw: np.ndarray
     soc_pct_trajectory: np.ndarray
+    gross_arbitrage_eur: float = 0.0
+    fee_cost_eur: float = 0.0
+    degradation_cost_eur: float = 0.0
 
 
 def solve_daily_bess_lp(
@@ -130,7 +133,9 @@ def solve_daily_bess_lp(
     # Settle exact physical trajectory and P&L against real EPEX actual_prices
     soc = soc0
     soc_pcts = np.zeros(n, dtype=float)
-    pnl = 0.0
+    gross_arb = 0.0
+    fee_cost = 0.0
+    deg_cost = 0.0
     for t in range(n):
         c_t = float(charge[t])
         d_t = float(discharge[t])
@@ -143,8 +148,11 @@ def solve_daily_bess_lp(
         soc = min(params.max_soc_mwh, max(params.min_soc_mwh, soc + eta * c_t - inv_eta * d_t))
         soc_pcts[t] = round(soc / params.capacity_mwh * 100.0, 1)
         p_t = float(actual_prices[t])
-        pnl += d_t * (p_t - params.fee_eur_mwh - params.degradation_eur_mwh) - c_t * (p_t + params.fee_eur_mwh)
+        gross_arb += d_t * p_t - c_t * p_t
+        fee_cost += (c_t + d_t) * params.fee_eur_mwh
+        deg_cost += d_t * params.degradation_eur_mwh
 
+    pnl = gross_arb - fee_cost - deg_cost
     cycles = float(np.sum(discharge)) / params.usable_mwh
     return DayDispatchResult(
         pnl_eur=round(pnl, 2),
@@ -153,4 +161,7 @@ def solve_daily_bess_lp(
         charge_mw=np.round(charge, 2),
         discharge_mw=np.round(discharge, 2),
         soc_pct_trajectory=soc_pcts,
+        gross_arbitrage_eur=round(gross_arb, 2),
+        fee_cost_eur=round(fee_cost, 2),
+        degradation_cost_eur=round(deg_cost, 2),
     )
