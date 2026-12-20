@@ -1,3 +1,4 @@
+import { Flame, Sun, Wind, Zap } from "lucide-react";
 import {
   Area,
   CartesianGrid,
@@ -96,8 +97,9 @@ export function ArenaTab({
       <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
+            <Zap className="bolt-glow-amber h-4 w-4 fill-amber-300 text-amber-300" />
             <h2 className="text-sm font-semibold text-white">Last (GW) &amp; +24h Prognose</h2>
-            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/25">
               90%-Band
             </span>
           </div>
@@ -227,10 +229,10 @@ export function ArenaTab({
                 <div style={{ width: `${(mix.conventional_gw / mixTotal) * 100}%` }} className="bg-slate-600" title={`Residuallast: ${mix.conventional_gw} GW`} />
               </div>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
-                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-400" />Wind On {mix.wind_onshore_gw} GW</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-indigo-400" />Offshore {mix.wind_offshore_gw} GW</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" />Solar {mix.solar_gw} GW</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-500" />Residual {mix.conventional_gw} GW</span>
+                <span className="inline-flex items-center gap-1"><Wind className="h-3 w-3 text-sky-400" />Wind On {mix.wind_onshore_gw} GW</span>
+                <span className="inline-flex items-center gap-1"><Wind className="h-3 w-3 text-indigo-400" />Offshore {mix.wind_offshore_gw} GW</span>
+                <span className="inline-flex items-center gap-1"><Sun className="h-3 w-3 text-amber-400" />Solar {mix.solar_gw} GW</span>
+                <span className="inline-flex items-center gap-1"><Flame className="h-3 w-3 text-slate-400" />Residual {mix.conventional_gw} GW</span>
               </div>
             </div>
           )}
@@ -266,7 +268,10 @@ export function ArenaTab({
       {arena.price_heatmap.length > 0 && (
         <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-white">EPEX Preis-Heatmap (Ø €/MWh · MEZ)</h3>
+            <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold text-white">
+              <Zap className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />
+              EPEX Preis-Heatmap (Ø €/MWh · MEZ)
+            </h3>
             <div className="flex items-center gap-2 text-[10px] text-slate-400">
               <span>{Math.round(minHeat)} €</span>
               <span className="h-2 w-20 rounded-full bg-gradient-to-r from-emerald-500/70 via-amber-500/60 to-rose-500/80" />

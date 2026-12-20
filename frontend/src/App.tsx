@@ -15,6 +15,7 @@ import {
 import { AgentTab } from "./components/AgentTab";
 import { AnomaliesTab } from "./components/AnomaliesTab";
 import { ArenaTab } from "./components/ArenaTab";
+import { EnergyBackdrop } from "./components/EnergyBackdrop";
 import { Header } from "./components/Header";
 import { HeroKpis } from "./components/HeroKpis";
 import { OpsCsvTab } from "./components/OpsCsvTab";
@@ -130,7 +131,8 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100">
+    <div className="grid-backdrop relative min-h-screen text-slate-100">
+      <EnergyBackdrop />
       <Header
         tab={tab}
         onTabChange={(nextTab) => {
@@ -142,7 +144,7 @@ export default function App() {
         onSync={() => void handleSync()}
       />
 
-      <main className="mx-auto max-w-7xl space-y-5 px-6 py-5">
+      <main className="relative z-10 mx-auto max-w-7xl space-y-5 px-6 py-5">
         {error && (
           <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200">
             {error}
