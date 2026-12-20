@@ -1,4 +1,4 @@
-"""Exact German nationwide public holiday calculator (fixed dates + Gauss Easter algorithm)."""
+"""Exact German nationwide public holiday & bridge-day calculator (fixed dates + Gauss Easter)."""
 
 from __future__ import annotations
 
@@ -43,3 +43,19 @@ def german_holidays_for_year(year: int) -> set[date]:
 
 def is_german_holiday(d: date) -> bool:
     return d in german_holidays_for_year(d.year)
+
+
+def is_german_bridge_day(d: date) -> bool:
+    """Detect German Brückentage (Fri after Thu holiday, Mon before Tue holiday, or Dec 27-30)."""
+    if is_german_holiday(d) or d.weekday() >= 5:
+        return False
+    # Friday after a Thursday holiday (e.g. Friday after Christi Himmelfahrt)
+    if d.weekday() == 4 and is_german_holiday(d - timedelta(days=1)):
+        return True
+    # Monday before a Tuesday holiday
+    if d.weekday() == 0 and is_german_holiday(d + timedelta(days=1)):
+        return True
+    # Between Christmas and New Year (Dec 27-30: heavy industrial shutdowns across Germany)
+    if d.month == 12 and 27 <= d.day <= 30:
+        return True
+    return False

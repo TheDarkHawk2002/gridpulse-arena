@@ -12,7 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.etl.weather_client import fetch_germany_4region_weather_forecast
-from app.ml.holidays import is_german_holiday
+from app.ml.holidays import is_german_bridge_day, is_german_holiday
 from app.ml.pytorch_model import PyTorchResidualForecaster
 from app.models import EnergyHourly, ModelPrediction
 from app.schemas import FutureForecastPoint, KeyPredictions, ModelScorecard
@@ -36,12 +36,16 @@ FEATURE_COLS = [
     "how_cos",
     "is_weekend",
     "is_holiday",
+    "is_bridge_day",
+    "lag24_is_holiday",
+    "lag168_is_holiday",
     "is_monday",
     "is_sunday",
     "lag_24h",
     "lag_48h",
     "lag_72h",
     "lag_168h",
+    "last_sunday_load",
     "rolling_mean_24h",
     "rolling_std_24h",
     "ewm_24h",
@@ -56,22 +60,50 @@ _FORECAST_CACHE: dict[tuple, tuple[list[FutureForecastPoint], KeyPredictions | N
 
 
 def _seasonal_baseline(df: pd.DataFrame) -> np.ndarray:
-    """Clean domain baseline blending last week same hour (55%) and yesterday same hour (45%)."""
-    return (0.55 * df["lag_168h"].values + 0.45 * df["lag_24h"].values).astype(float)
+    """Holiday- and bridge-day-aware domain baseline (fixes holiday + post-holiday lag contamination!)."""
+    l168 = df["lag_168h"].values.astype(float)
+    l24 = df["lag_24h"].values.astype(float)
+    lsun = df["last_sunday_load"].values.astype(float)
+    is_hol = df["is_holiday"].values > 0.5
+    is_bridge = df["is_bridge_day"].values > 0.5
+    l24_hol = df["lag24_is_holiday"].values > 0.5
+    l168_hol = df["lag168_is_holiday"].values > 0.5
+
+    # Default normal day blend
+    base = 0.55 * l168 + 0.45 * l24
+
+    # Normal workday right after a holiday: yesterday was holiday (~-20 GW), rely on last week instead
+    post_hol_workday = (~is_hol) & (~is_bridge) & l24_hol & (~l168_hol)
+    base = np.where(post_hol_workday, l168, base)
+
+    # Normal workday exactly 7 days after a holiday: last week was holiday, rely on yesterday instead
+    week_after_hol = (~is_hol) & (~is_bridge) & l168_hol & (~l24_hol)
+    base = np.where(week_after_hol, l24, base)
+
+    # Public holidays behave like German Sundays -> anchor directly to last Sunday's same local hour!
+    base = np.where(is_hol, 0.85 * lsun + 0.15 * l168, base)
+
+    # Bridge days (Brückentage / Dec 27-30) sit halfway between normal weekday and Sunday
+    base = np.where(is_bridge, 0.50 * lsun + 0.50 * l168, base)
+
+    return base.astype(float)
 
 
 def build_time_series_features(
     df: pd.DataFrame,
     weather_fc_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Build 25 strictly causal (leak-free) lag, German calendar & 4-region weather forecast features."""
+    """Build 31 strictly causal, DST-safe (Europe/Berlin), holiday-aware & D-1 weather forecast features."""
     data = df.sort_values("ts_utc").copy()
     ts = pd.to_datetime(data["ts_utc"], utc=True)
     data["ts_utc"] = ts
+    berlin = ts.dt.tz_convert("Europe/Berlin")
 
-    hour = ts.dt.hour
-    dow = ts.dt.dayofweek
+    # DST-safe local German wall-clock time (prevents 1-hour March/October shift!)
+    hour = berlin.dt.hour
+    dow = berlin.dt.dayofweek
     how = dow * 24 + hour
+    b_dates = berlin.dt.date
 
     data["hour_sin"] = np.sin(2 * math.pi * hour / 24.0)
     data["hour_cos"] = np.cos(2 * math.pi * hour / 24.0)
@@ -80,7 +112,10 @@ def build_time_series_features(
     data["how_sin"] = np.sin(2 * math.pi * how / 168.0)
     data["how_cos"] = np.cos(2 * math.pi * how / 168.0)
     data["is_weekend"] = (dow >= 5).astype(float)
-    data["is_holiday"] = ts.dt.tz_convert("Europe/Berlin").dt.date.map(is_german_holiday).astype(float)
+    data["is_holiday"] = b_dates.map(is_german_holiday).astype(float)
+    data["is_bridge_day"] = b_dates.map(is_german_bridge_day).astype(float)
+    data["lag24_is_holiday"] = data["is_holiday"].shift(24).fillna(0.0)
+    data["lag168_is_holiday"] = data["is_holiday"].shift(168).fillna(0.0)
     data["is_monday"] = (dow == 0).astype(float)
     data["is_sunday"] = (dow == 6).astype(float)
 
@@ -89,6 +124,14 @@ def build_time_series_features(
     data["lag_48h"] = load.shift(48)
     data["lag_72h"] = load.shift(72).fillna(load.shift(24))
     data["lag_168h"] = load.shift(168).fillna(load.shift(24))
+
+    # Strictly causal last Sunday's load at the exact same local German hour (for holiday anchoring!)
+    sun_only = pd.Series(np.where(dow == 6, load, np.nan), index=data.index)
+    # Shift by 24h first so Sunday itself uses PREVIOUS Sunday (strictly causal >= 24h!)
+    data["last_sunday_load"] = (
+        sun_only.groupby(hour).transform(lambda s: s.shift(1).ffill()).fillna(data["lag_168h"])
+    )
+
     data["rolling_mean_24h"] = load.shift(24).rolling(24, min_periods=6).mean()
     data["rolling_std_24h"] = load.shift(24).rolling(24, min_periods=6).std().fillna(0.0)
     data["ewm_24h"] = load.shift(24).ewm(span=24, min_periods=6).mean()
@@ -96,9 +139,9 @@ def build_time_series_features(
     data["lag_renew_24h"] = data["renewable_share_pct"].astype(float).shift(24).fillna(40.0)
     data["lag_price_24h"] = data["price_eur_mwh"].astype(float).shift(24).fillna(85.0)
 
-    # Join archived 4-region Day-Ahead weather forecasts (strictly pre-delivery forecasts, zero leakage)
+    # Join STRICT D-1 4-region Day-Ahead weather forecasts (24-48h lead time, zero hindsight advantage)
     if weather_fc_df is None:
-        weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=65, forecast_days=2, allow_fallback=True)
+        weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=190, forecast_days=2, allow_fallback=True)
     w_df = weather_fc_df.copy()
     w_df["ts_utc"] = pd.to_datetime(w_df["ts_utc"], utc=True)
     data = pd.merge_asof(
@@ -142,12 +185,12 @@ def _load_energy_df(db: Session) -> pd.DataFrame:
 
 
 def train_and_evaluate_models(db: Session) -> dict:
-    """Chronological 75/25 split comparing SMARD official vs. Wide & Deep ResNet (with 4-region weather), HGB & Ridge."""
+    """Chronological 75/25 split comparing SMARD 411 vs. Wide & Deep ResNet (D-1 weather + holiday baseline)."""
     raw_df = _load_energy_df(db)
     if len(raw_df) < 96:
         return {"predictions_written": 0, "scorecards": []}
 
-    weather_fc_df, weather_src = fetch_germany_4region_weather_forecast(past_days=65, forecast_days=2, allow_fallback=True)
+    weather_fc_df, weather_src = fetch_germany_4region_weather_forecast(past_days=190, forecast_days=2, allow_fallback=True)
     feat_df = build_time_series_features(raw_df, weather_fc_df=weather_fc_df)
     if len(feat_df) < 48:
         return {"predictions_written": 0, "scorecards": []}
@@ -230,7 +273,7 @@ def train_and_evaluate_models(db: Session) -> dict:
 
 
 def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredictions | None]:
-    """Train Ensemble (Wide & Deep ResNet + HGB) with 4-region weather forecasts and predict +24h."""
+    """Train Ensemble (Wide & Deep ResNet + HGB) with D-1 weather & Split-Conformal 90% confidence band."""
     raw_df = _load_energy_df(db)
     if len(raw_df) < 168:
         return [], None
@@ -239,7 +282,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     if cache_key in _FORECAST_CACHE:
         return _FORECAST_CACHE[cache_key]
 
-    weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=65, forecast_days=2, allow_fallback=True)
+    weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=190, forecast_days=2, allow_fallback=True)
     feat_df = build_time_series_features(raw_df, weather_fc_df=weather_fc_df)
     if len(feat_df) < 48:
         return [], None
@@ -248,16 +291,20 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     y_all = feat_df["load_mwh"].values
     base_all = _seasonal_baseline(feat_df)
 
+    # Split-Conformal finite-sample calibrated 90% quantile from stored OOS ResNet residuals
     ens_preds = (
         db.execute(select(ModelPrediction).where(ModelPrediction.model_name == "ml_pytorch_mlp"))
         .scalars()
         .all()
     )
     if ens_preds:
-        errs = [abs((p.actual_load_mwh or p.predicted_load_mwh) - p.predicted_load_mwh) for p in ens_preds]
-        band_half = max(1200.0, float(np.percentile(errs, 90)))
+        errs = np.array([abs((p.actual_load_mwh or p.predicted_load_mwh) - p.predicted_load_mwh) for p in ens_preds])
+        n_cal = len(errs)
+        # Finite-sample conformal level with slight non-exchangeable time-series safety factor (alpha=0.085)
+        q_level = min(0.99, math.ceil((n_cal + 1) * 0.915) / n_cal)
+        conformal_q = max(1400.0, float(np.quantile(errs, q_level)))
     else:
-        band_half = 2500.0
+        conformal_q = 2600.0
 
     hgb = HistGradientBoostingRegressor(
         loss="squared_error",
@@ -282,12 +329,19 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     ).fit(x_all, y_all, base_all)
 
     hist = raw_df.sort_values("ts_utc").reset_index(drop=True)
-    last_ts = pd.to_datetime(hist["ts_utc"].iloc[-1], utc=True).to_pydatetime()
-    load_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["load_mwh"].astype(float)))
-    renew_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["renewable_share_pct"].fillna(40.0)))
-    price_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["price_eur_mwh"].fillna(85.0)))
+    hist_ts = pd.to_datetime(hist["ts_utc"], utc=True)
+    last_ts = hist_ts.iloc[-1].to_pydatetime()
+    load_by_ts = dict(zip(hist_ts, hist["load_mwh"].astype(float)))
+    renew_by_ts = dict(zip(hist_ts, hist["renewable_share_pct"].fillna(40.0)))
+    price_by_ts = dict(zip(hist_ts, hist["price_eur_mwh"].fillna(85.0)))
 
-    # Lookup map for upcoming +24h live 4-region weather forecast
+    # Map most recent Sunday load per Europe/Berlin local hour (for holiday anchoring!)
+    hist_berlin = hist_ts.dt.tz_convert("Europe/Berlin")
+    sunday_mask = hist_berlin.dt.dayofweek == 6
+    last_sunday_by_hour: dict[int, float] = {}
+    for bh, ld in zip(hist_berlin[sunday_mask].dt.hour, hist.loc[sunday_mask, "load_mwh"].astype(float)):
+        last_sunday_by_hour[int(bh)] = float(ld)
+
     w_fc_idx = weather_fc_df.set_index(pd.to_datetime(weather_fc_df["ts_utc"], utc=True))
     w_fallback = weather_fc_df.iloc[-1]
 
@@ -303,6 +357,9 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     for h in range(1, 25):
         fts = last_ts + timedelta(hours=h)
         fts_pd = pd.Timestamp(fts)
+        b_dt = fts.astimezone(BERLIN_TZ)
+        b_date = b_dt.date()
+
         t24 = pd.Timestamp(fts - timedelta(hours=24))
         t48 = pd.Timestamp(fts - timedelta(hours=48))
         t72 = pd.Timestamp(fts - timedelta(hours=72))
@@ -312,6 +369,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
         l48 = float(load_by_ts.get(t48, l24))
         l72 = float(load_by_ts.get(t72, l24))
         l168 = float(load_by_ts.get(t168, l24))
+        lsun = float(last_sunday_by_hour.get(b_dt.hour, l168))
         r24 = float(renew_by_ts.get(t24, 40.0))
         p24 = float(price_by_ts.get(t24, 85.0))
 
@@ -319,9 +377,24 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
         if isinstance(w_row, pd.DataFrame):
             w_row = w_row.iloc[-1]
 
-        hour = fts.hour
-        dow = fts.weekday()
+        hour = b_dt.hour
+        dow = b_dt.weekday()
         how = dow * 24 + hour
+        is_hol = is_german_holiday(b_date)
+        is_br = is_german_bridge_day(b_date)
+        l24_hol = is_german_holiday(b_date - timedelta(days=1))
+        l168_hol = is_german_holiday(b_date - timedelta(days=7))
+
+        if is_hol:
+            base_val = 0.85 * lsun + 0.15 * l168
+        elif is_br:
+            base_val = 0.50 * lsun + 0.50 * l168
+        elif l24_hol and not l168_hol:
+            base_val = l168
+        elif l168_hol and not l24_hol:
+            base_val = l24
+        else:
+            base_val = 0.55 * l168 + 0.45 * l24
 
         future_rows.append(
             [
@@ -332,13 +405,17 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
                 math.sin(2 * math.pi * how / 168.0),
                 math.cos(2 * math.pi * how / 168.0),
                 1.0 if dow >= 5 else 0.0,
-                1.0 if is_german_holiday(fts.astimezone(BERLIN_TZ).date()) else 0.0,
+                1.0 if is_hol else 0.0,
+                1.0 if is_br else 0.0,
+                1.0 if l24_hol else 0.0,
+                1.0 if l168_hol else 0.0,
                 1.0 if dow == 0 else 0.0,
                 1.0 if dow == 6 else 0.0,
                 l24,
                 l48,
                 l72,
                 l168,
+                lsun,
                 rolling_mean,
                 rolling_std,
                 ewm_val,
@@ -352,7 +429,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
                 float(w_row["fc_cloud_pct"]),
             ]
         )
-        future_bases.append(0.55 * l168 + 0.45 * l24)
+        future_bases.append(base_val)
         future_ts_list.append(fts)
 
     x_fut = np.array(future_rows, dtype=float)
@@ -364,7 +441,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     future_points: list[FutureForecastPoint] = []
     for fts, pred_val, std_val in zip(future_ts_list, ens_fut, pt_stds):
         pred_mwh = max(25000.0, float(pred_val))
-        half = band_half + 0.5 * float(std_val)
+        half = conformal_q + 0.5 * float(std_val)
         future_points.append(
             FutureForecastPoint(
                 ts_utc=fts,
@@ -459,7 +536,7 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
 
     labels = {
         "ml_ensemble": "Ensemble (PyTorch + GradientBoosting)",
-        "ml_pytorch_mlp": "PyTorch Wide & Deep ResNet (4-Reg Wetter)",
+        "ml_pytorch_mlp": "PyTorch Wide & Deep ResNet (D-1 Wetter)",
         "ml_hgb": "HistGradientBoosting (MAE-optimiert)",
         "ml_ridge": "Ridge Regression (Linear-Baseline)",
         "naive_24h": "Naive 24h-Baseline",

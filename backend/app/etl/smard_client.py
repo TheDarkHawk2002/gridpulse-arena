@@ -46,7 +46,7 @@ def _fetch_filter_series(client: httpx.Client, filter_id: int, weeks: int) -> pd
     return df.set_index("ts_utc")["val"].sort_index()
 
 
-def fetch_smard_hourly(weeks: int = 8, allow_fallback: bool = True) -> tuple[pd.DataFrame, str]:
+def fetch_smard_hourly(weeks: int = 26, allow_fallback: bool = True) -> tuple[pd.DataFrame, str]:
     """Fetch real German hourly energy data from Bundesnetzagentur SMARD API."""
     try:
         with httpx.Client(timeout=15.0, headers={"User-Agent": "GridPulseArena/1.0"}) as client:
@@ -63,8 +63,8 @@ def fetch_smard_hourly(weeks: int = 8, allow_fallback: bool = True) -> tuple[pd.
         if len(df) < 48:
             raise ValueError(f"Too few SMARD rows fetched ({len(df)})")
 
-        # Keep last 90 days max to stay snappy
-        cutoff = df.index.max() - timedelta(days=90)
+        # Keep last 185 days (~6 months across seasons) max to stay snappy
+        cutoff = df.index.max() - timedelta(days=185)
         df = df[df.index >= cutoff].copy()
 
         # If official forecast has occasional missing hours, leave NaN honestly (no fake fill)

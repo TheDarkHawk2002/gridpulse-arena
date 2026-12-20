@@ -5,7 +5,7 @@ from datetime import date
 import numpy as np
 
 from app.ml.bess_lp import BessParams, solve_daily_bess_lp
-from app.ml.holidays import is_german_holiday
+from app.ml.holidays import is_german_bridge_day, is_german_holiday
 
 
 def test_bess_lp_respects_all_physical_constraints():
@@ -82,3 +82,7 @@ def test_german_holidays_calendar():
     # Regular workdays
     assert not is_german_holiday(date(2026, 3, 18))
     assert not is_german_holiday(date(2026, 12, 16))
+    # Bridge days (Brückentage): Fri after Christi Himmelfahrt (2026-05-15) & Dec 28
+    assert is_german_bridge_day(date(2026, 5, 15))
+    assert is_german_bridge_day(date(2026, 12, 28))
+    assert not is_german_bridge_day(date(2026, 3, 18))
