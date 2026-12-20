@@ -12,7 +12,7 @@ SMARD_BASE = "https://www.smard.de/app/chart_data"
 
 SMARD_FILTERS: dict[str, int] = {
     "load_mwh": 410,               # Realisierter Stromverbrauch (Netzlast)
-    "official_forecast_mwh": 122,  # Prognostizierter Stromverbrauch
+    "official_forecast_mwh": 411,  # Echte offizielle SMARD-Verbrauchsprognose
     "solar_mwh": 4068,             # Photovoltaik
     "wind_onshore_mwh": 4067,      # Wind Onshore
     "wind_offshore_mwh": 1225,     # Wind Offshore

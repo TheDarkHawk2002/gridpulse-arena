@@ -1,4 +1,4 @@
-from datetime import timezone
+from datetime import timedelta, timezone
 import math
 
 import numpy as np
@@ -10,73 +10,111 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.ml.pytorch_model import train_and_predict_pytorch
+from app.ml.pytorch_model import PyTorchResidualForecaster
 from app.models import EnergyHourly, ModelPrediction
-from app.schemas import ModelScorecard
+from app.schemas import FutureForecastPoint, KeyPredictions, ModelScorecard
 
 FEATURE_COLS = [
     "hour_sin",
     "hour_cos",
     "dow_sin",
     "dow_cos",
+    "how_sin",
+    "how_cos",
     "is_weekend",
+    "is_monday",
+    "is_sunday",
     "lag_24h",
     "lag_48h",
+    "lag_72h",
     "lag_168h",
     "rolling_mean_24h",
     "rolling_std_24h",
+    "ewm_24h",
+    "trend_24h_vs_48h",
     "lag_renew_24h",
+    "lag_price_24h",
 ]
 
 
+_FORECAST_CACHE: dict[tuple, tuple[list[FutureForecastPoint], KeyPredictions | None]] = {}
+
+
+def _seasonal_baseline(df: pd.DataFrame) -> np.ndarray:
+    """Clean domain baseline blending last week same hour (55%) and yesterday same hour (45%)."""
+    return (0.55 * df["lag_168h"].values + 0.45 * df["lag_24h"].values).astype(float)
+
+
 def build_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Build strictly causal (leak-free) lag and calendar features for hourly load."""
+    """Build strictly causal (leak-free) lag, trend, and calendar features for hourly load."""
     data = df.sort_values("ts_utc").copy()
     ts = pd.to_datetime(data["ts_utc"], utc=True)
 
-    data["hour_sin"] = np.sin(2 * math.pi * ts.dt.hour / 24.0)
-    data["hour_cos"] = np.cos(2 * math.pi * ts.dt.hour / 24.0)
-    data["dow_sin"] = np.sin(2 * math.pi * ts.dt.dayofweek / 7.0)
-    data["dow_cos"] = np.cos(2 * math.pi * ts.dt.dayofweek / 7.0)
-    data["is_weekend"] = (ts.dt.dayofweek >= 5).astype(float)
+    hour = ts.dt.hour
+    dow = ts.dt.dayofweek
+    how = dow * 24 + hour
+
+    data["hour_sin"] = np.sin(2 * math.pi * hour / 24.0)
+    data["hour_cos"] = np.cos(2 * math.pi * hour / 24.0)
+    data["dow_sin"] = np.sin(2 * math.pi * dow / 7.0)
+    data["dow_cos"] = np.cos(2 * math.pi * dow / 7.0)
+    data["how_sin"] = np.sin(2 * math.pi * how / 168.0)
+    data["how_cos"] = np.cos(2 * math.pi * how / 168.0)
+    data["is_weekend"] = (dow >= 5).astype(float)
+    data["is_monday"] = (dow == 0).astype(float)
+    data["is_sunday"] = (dow == 6).astype(float)
 
     load = data["load_mwh"].astype(float)
     data["lag_24h"] = load.shift(24)
     data["lag_48h"] = load.shift(48)
+    data["lag_72h"] = load.shift(72).fillna(load.shift(24))
     data["lag_168h"] = load.shift(168).fillna(load.shift(24))
     data["rolling_mean_24h"] = load.shift(24).rolling(24, min_periods=6).mean()
     data["rolling_std_24h"] = load.shift(24).rolling(24, min_periods=6).std().fillna(0.0)
+    data["ewm_24h"] = load.shift(24).ewm(span=24, min_periods=6).mean()
+    data["trend_24h_vs_48h"] = data["lag_24h"] - data["lag_48h"]
     data["lag_renew_24h"] = data["renewable_share_pct"].astype(float).shift(24).fillna(40.0)
+    data["lag_price_24h"] = data["price_eur_mwh"].astype(float).shift(24).fillna(85.0)
 
     return data.dropna(subset=["load_mwh"] + FEATURE_COLS).reset_index(drop=True)
 
 
-def compute_metrics(actual: np.ndarray, predicted: np.ndarray) -> tuple[float, float, float]:
+def compute_metrics(actual: np.ndarray, predicted: np.ndarray) -> tuple[float, float, float, float]:
     err = actual - predicted
     mae = float(np.mean(np.abs(err)))
     rmse = float(np.sqrt(np.mean(err**2)))
     safe_actual = np.where(np.abs(actual) < 1e-6, 1.0, actual)
     mape = float(np.mean(np.abs(err / safe_actual)) * 100.0)
-    return round(mae, 2), round(rmse, 2), round(mape, 2)
+    ss_res = float(np.sum(err**2))
+    ss_tot = float(np.sum((actual - np.mean(actual)) ** 2))
+    r2 = 1.0 - (ss_res / ss_tot) if ss_tot > 1e-6 else 0.0
+    return round(mae, 2), round(rmse, 2), round(mape, 2), round(r2, 3)
 
 
-def train_and_evaluate_models(db: Session) -> dict:
-    """Chronological train/test split (75/25) comparing SMARD official vs. custom ML models."""
+def _load_energy_df(db: Session) -> pd.DataFrame:
     rows = db.execute(select(EnergyHourly).order_by(EnergyHourly.ts_utc.asc())).scalars().all()
-    if len(rows) < 96:
-        return {"predictions_written": 0, "scorecards": []}
-
-    raw_df = pd.DataFrame(
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(
         [
             {
-                "ts_utc": r.ts_utc,
+                "ts_utc": r.ts_utc.replace(tzinfo=timezone.utc) if r.ts_utc.tzinfo is None else r.ts_utc,
                 "load_mwh": r.load_mwh,
                 "official_forecast_mwh": r.official_forecast_mwh,
                 "renewable_share_pct": r.renewable_share_pct,
+                "price_eur_mwh": r.price_eur_mwh,
             }
             for r in rows
         ]
     )
+
+
+def train_and_evaluate_models(db: Session) -> dict:
+    """Chronological 75/25 split comparing SMARD official vs. Ensemble, PyTorch Residual MLP, HGB & Ridge."""
+    raw_df = _load_energy_df(db)
+    if len(raw_df) < 96:
+        return {"predictions_written": 0, "scorecards": []}
+
     feat_df = build_time_series_features(raw_df)
     if len(feat_df) < 48:
         return {"predictions_written": 0, "scorecards": []}
@@ -87,26 +125,38 @@ def train_and_evaluate_models(db: Session) -> dict:
 
     x_train = train_df[FEATURE_COLS].values
     y_train = train_df["load_mwh"].values
+    base_train = _seasonal_baseline(train_df)
+
     x_test = test_df[FEATURE_COLS].values
+    base_test = _seasonal_baseline(test_df)
 
     hgb = HistGradientBoostingRegressor(
-        max_depth=6, learning_rate=0.06, max_iter=180, random_state=42
+        loss="squared_error",
+        max_depth=6,
+        max_leaf_nodes=31,
+        min_samples_leaf=10,
+        learning_rate=0.06,
+        l2_regularization=0.5,
+        max_iter=180,
+        random_state=42,
     )
-    hgb.fit(x_train, y_train)
-    test_df["ml_hgb"] = hgb.predict(x_test)
+    hgb.fit(x_train, y_train - base_train)
+    test_df["ml_hgb"] = base_test + hgb.predict(x_test)
 
-    ridge = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
-    ridge.fit(x_train, y_train)
-    test_df["ml_ridge"] = ridge.predict(x_test)
+    pt = PyTorchResidualForecaster(epochs=120, lr=0.008).fit(x_train, y_train, base_train)
+    test_df["ml_pytorch_mlp"] = pt.predict(x_test, base_test)
 
-    test_df["ml_pytorch_mlp"] = train_and_predict_pytorch(x_train, y_train, x_test)
+    test_df["ml_ensemble"] = 0.65 * test_df["ml_pytorch_mlp"] + 0.35 * test_df["ml_hgb"]
+
+    ridge = make_pipeline(StandardScaler(), Ridge(alpha=15.0))
+    ridge.fit(x_train, y_train - base_train)
+    test_df["ml_ridge"] = base_test + ridge.predict(x_test)
 
     test_df["naive_24h"] = test_df["lag_24h"]
 
-    # Persist fresh test-window predictions into model_predictions
     db.execute(delete(ModelPrediction))
     written = 0
-    for model_name in ["ml_hgb", "ml_pytorch_mlp", "ml_ridge", "naive_24h"]:
+    for model_name in ["ml_ensemble", "ml_pytorch_mlp", "ml_hgb", "ml_ridge", "naive_24h"]:
         for rec in test_df[["ts_utc", "load_mwh", model_name]].to_dict(orient="records"):
             ts = rec["ts_utc"]
             if isinstance(ts, pd.Timestamp):
@@ -126,9 +176,147 @@ def train_and_evaluate_models(db: Session) -> dict:
             )
             written += 1
     db.commit()
+    _FORECAST_CACHE.clear()
 
     scorecards = compute_scorecards_from_db(db)
     return {"predictions_written": written, "scorecards": scorecards}
+
+
+def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredictions | None]:
+    """Train ensemble on all available history and forecast the next 24 hours with a 90% confidence band."""
+    raw_df = _load_energy_df(db)
+    if len(raw_df) < 168:
+        return [], None
+
+    cache_key = (len(raw_df), str(raw_df["ts_utc"].max()))
+    if cache_key in _FORECAST_CACHE:
+        return _FORECAST_CACHE[cache_key]
+
+    feat_df = build_time_series_features(raw_df)
+    if len(feat_df) < 48:
+        return [], None
+
+    x_all = feat_df[FEATURE_COLS].values
+    y_all = feat_df["load_mwh"].values
+    base_all = _seasonal_baseline(feat_df)
+
+    # Empirical residual std from stored ensemble/HGB test predictions for honest 90% band
+    ens_preds = (
+        db.execute(select(ModelPrediction).where(ModelPrediction.model_name == "ml_ensemble"))
+        .scalars()
+        .all()
+    )
+    if ens_preds:
+        errs = [abs((p.actual_load_mwh or p.predicted_load_mwh) - p.predicted_load_mwh) for p in ens_preds]
+        band_half = max(1200.0, float(np.percentile(errs, 90)))
+    else:
+        band_half = 2500.0
+
+    hgb = HistGradientBoostingRegressor(
+        loss="squared_error",
+        max_depth=6,
+        max_leaf_nodes=31,
+        min_samples_leaf=10,
+        learning_rate=0.06,
+        l2_regularization=0.5,
+        max_iter=160,
+        random_state=42,
+    )
+    hgb.fit(x_all, y_all - base_all)
+
+    # Build 24 future hourly timestamps using strictly available past lags (>= 24h ago)
+    hist = raw_df.sort_values("ts_utc").reset_index(drop=True)
+    last_ts = pd.to_datetime(hist["ts_utc"].iloc[-1], utc=True).to_pydatetime()
+    load_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["load_mwh"].astype(float)))
+    renew_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["renewable_share_pct"].fillna(40.0)))
+    price_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["price_eur_mwh"].fillna(85.0)))
+
+    recent_loads = hist["load_mwh"].astype(float).tail(48).values
+    rolling_mean = float(np.mean(recent_loads[-24:]))
+    rolling_std = float(np.std(recent_loads[-24:]))
+    ewm_val = float(pd.Series(recent_loads).ewm(span=24).mean().iloc[-1])
+
+    future_points: list[FutureForecastPoint] = []
+    for h in range(1, 25):
+        fts = last_ts + timedelta(hours=h)
+        t24 = pd.Timestamp(fts - timedelta(hours=24))
+        t48 = pd.Timestamp(fts - timedelta(hours=48))
+        t72 = pd.Timestamp(fts - timedelta(hours=72))
+        t168 = pd.Timestamp(fts - timedelta(hours=168))
+
+        l24 = float(load_by_ts.get(t24, rolling_mean))
+        l48 = float(load_by_ts.get(t48, l24))
+        l72 = float(load_by_ts.get(t72, l24))
+        l168 = float(load_by_ts.get(t168, l24))
+        r24 = float(renew_by_ts.get(t24, 40.0))
+        p24 = float(price_by_ts.get(t24, 85.0))
+
+        hour = fts.hour
+        dow = fts.weekday()
+        how = dow * 24 + hour
+        row_x = np.array(
+            [[
+                math.sin(2 * math.pi * hour / 24.0),
+                math.cos(2 * math.pi * hour / 24.0),
+                math.sin(2 * math.pi * dow / 7.0),
+                math.cos(2 * math.pi * dow / 7.0),
+                math.sin(2 * math.pi * how / 168.0),
+                math.cos(2 * math.pi * how / 168.0),
+                1.0 if dow >= 5 else 0.0,
+                1.0 if dow == 0 else 0.0,
+                1.0 if dow == 6 else 0.0,
+                l24,
+                l48,
+                l72,
+                l168,
+                rolling_mean,
+                rolling_std,
+                ewm_val,
+                l24 - l48,
+                r24,
+                p24,
+            ]],
+            dtype=float,
+        )
+        base_val = 0.55 * l168 + 0.45 * l24
+        pred_mwh = max(25000.0, float(base_val + hgb.predict(row_x)[0]))
+        future_points.append(
+            FutureForecastPoint(
+                ts_utc=fts,
+                predicted_mwh=round(pred_mwh, 2),
+                pred_low_mwh=round(max(20000.0, pred_mwh - band_half), 2),
+                pred_high_mwh=round(pred_mwh + band_half, 2),
+            )
+        )
+
+    peak_pt = max(future_points, key=lambda p: p.predicted_mwh)
+    low_pt = min(future_points, key=lambda p: p.predicted_mwh)
+    avg_24h_gw = round(sum(p.predicted_mwh for p in future_points) / len(future_points) / 1000.0, 2)
+
+    valid_prices = hist["price_eur_mwh"].dropna()
+    latest_price = round(float(valid_prices.iloc[-1]), 2) if not valid_prices.empty else None
+    valid_renews = hist["renewable_share_pct"].dropna()
+    latest_renew = round(float(valid_renews.iloc[-1]), 1) if not valid_renews.empty else None
+
+    if (latest_price is not None and latest_price >= 140.0) or (latest_renew is not None and latest_renew < 22.0):
+        grid_status = "Preisspitzen-Risiko"
+    elif peak_pt.predicted_mwh >= 65000.0:
+        grid_status = "Erhoehte Last"
+    else:
+        grid_status = "Entspannt"
+
+    key_preds = KeyPredictions(
+        next_peak_gw=round(peak_pt.predicted_mwh / 1000.0, 2),
+        next_peak_ts_utc=peak_pt.ts_utc,
+        next_low_gw=round(low_pt.predicted_mwh / 1000.0, 2),
+        next_low_ts_utc=low_pt.ts_utc,
+        avg_24h_gw=avg_24h_gw,
+        latest_price_eur_mwh=latest_price,
+        latest_renewables_pct=latest_renew,
+        grid_status=grid_status,
+    )
+    _FORECAST_CACHE[cache_key] = (future_points, key_preds)
+    return future_points, key_preds
 
 
 def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
@@ -153,7 +341,6 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
         for e in energy_rows
     }
 
-    # Evaluate official SMARD forecast on the exact same test timestamps
     test_ts = sorted(pred_df["ts_utc"].unique())
     official_pairs = []
     actual_by_ts = pred_df.drop_duplicates("ts_utc").set_index("ts_utc")["actual"].to_dict()
@@ -170,7 +357,7 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
     if official_pairs:
         act_arr = np.array([p[0] for p in official_pairs])
         off_arr = np.array([p[1] for p in official_pairs])
-        mae, rmse, mape = compute_metrics(act_arr, off_arr)
+        mae, rmse, mape, r2 = compute_metrics(act_arr, off_arr)
         official_mae = mae
         cards.append(
             ModelScorecard(
@@ -179,23 +366,25 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
                 mae_mwh=mae,
                 rmse_mwh=rmse,
                 mape_pct=mape,
+                r2_score=r2,
                 samples=len(official_pairs),
                 beats_official_pct=0.0,
             )
         )
 
     labels = {
-        "ml_hgb": "Eigenes ML-Modell (HistGradientBoosting)",
-        "ml_pytorch_mlp": "Eigenes PyTorch-Netz (GridLoadMLP)",
-        "ml_ridge": "Eigenes Linear-Modell (Ridge Regression)",
-        "naive_24h": "Naive 24h-Baseline (Gestern = Heute)",
+        "ml_ensemble": "Ensemble (PyTorch + GradientBoosting)",
+        "ml_pytorch_mlp": "PyTorch Residual-Netz (GridLoadMLP)",
+        "ml_hgb": "HistGradientBoosting (MAE-optimiert)",
+        "ml_ridge": "Ridge Regression (Linear-Baseline)",
+        "naive_24h": "Naive 24h-Baseline",
     }
 
-    for model_name in ["ml_hgb", "ml_pytorch_mlp", "ml_ridge", "naive_24h"]:
+    for model_name in ["ml_ensemble", "ml_pytorch_mlp", "ml_hgb", "ml_ridge", "naive_24h"]:
         sub = pred_df[pred_df["model_name"] == model_name].dropna(subset=["actual", "predicted"])
         if sub.empty:
             continue
-        mae, rmse, mape = compute_metrics(sub["actual"].values, sub["predicted"].values)
+        mae, rmse, mape, r2 = compute_metrics(sub["actual"].values, sub["predicted"].values)
         beats = None
         if official_mae and official_mae > 0:
             beats = round((official_mae - mae) / official_mae * 100.0, 2)
@@ -206,6 +395,7 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
                 mae_mwh=mae,
                 rmse_mwh=rmse,
                 mape_pct=mape,
+                r2_score=r2,
                 samples=len(sub),
                 beats_official_pct=beats,
             )

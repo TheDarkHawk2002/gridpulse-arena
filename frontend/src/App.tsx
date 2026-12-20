@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowUpRight,
   Bot,
-  Database,
   RefreshCw,
+  Sparkles,
   TrendingUp,
   Upload,
   Zap,
@@ -16,7 +17,7 @@ import {
   ComposedChart,
   Legend,
   Line,
-  LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -36,21 +37,26 @@ import {
 type TabId = "arena" | "stocks" | "agent" | "anomalies" | "csv";
 
 const PRESET_QUESTIONS = [
-  "Analysiere die aktuellen Strompreis-Anomalien, vergleiche das ML-Modell mit der offiziellen Prognose und gib eine ehrliche Einschaetzung zu Energie-Aktien.",
-  "Wie stark reagieren RWE und BASF historisch auf Strompreis-Spitzen und wie zuverlaessig ist das Signal?",
-  "Wo liegt unser Gradient-Boosting-Modell besser oder schlechter als die offizielle SMARD-Prognose?",
+  "Aktuelle Strompreis-Anomalien, ML-Vergleich & Aktien-Einschaetzung",
+  "Wie reagieren RWE & BASF historisch auf Preisspitzen?",
+  "Wo gewinnt unser Ensemble gegen die SMARD-Prognose?",
 ];
 
-function fmtShortDate(iso: string) {
+function fmtTime(iso: string) {
   const d = new Date(iso);
   return `${d.getDate().toString().padStart(2, "0")}.${(d.getMonth() + 1)
     .toString()
-    .padStart(2, "0")} ${d.getHours().toString().padStart(2, "0")}h`;
+    .padStart(2, "0")} ${d.getHours().toString().padStart(2, "0")}:00`;
+}
+
+function toGw(mwh: number | null | undefined): number | null {
+  return mwh == null ? null : Math.round((mwh / 1000) * 100) / 100;
 }
 
 export default function App() {
   const [tab, setTab] = useState<TabId>("arena");
-  const [hours, setHours] = useState<number>(168);
+  const [hours, setHours] = useState<number>(96);
+  const [showAllModels, setShowAllModels] = useState<boolean>(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [arena, setArena] = useState<ArenaCompareResponse | null>(null);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
@@ -72,7 +78,7 @@ export default function App() {
       const [h, a, an, st] = await Promise.all([
         api.health(),
         api.arenaCompare(selectedHours),
-        api.anomalies(50),
+        api.anomalies(40),
         api.stocksImpact(),
       ]);
       setHealth(h);
@@ -139,68 +145,98 @@ export default function App() {
     }
   }
 
-  const chartPoints =
+  // Merge historical points + 24h future forecast into one seamless GW timeline
+  const histPoints =
     arena?.points.map((p) => ({
-      ...p,
-      label: fmtShortDate(p.ts_utc),
+      label: fmtTime(p.ts_utc),
+      load_gw: toGw(p.load_mwh),
+      official_gw: toGw(p.official_forecast_mwh),
+      ensemble_gw: toGw(p.ml_ensemble_mwh),
+      pytorch_gw: toGw(p.ml_pytorch_mwh),
+      hgb_gw: toGw(p.ml_hgb_mwh),
+      future_gw: null as number | null,
+      band_range: null as [number, number] | null,
+      price_eur_mwh: p.price_eur_mwh,
+      renewable_share_pct: p.renewable_share_pct,
     })) ?? [];
 
+  const splitLabel = histPoints.length > 0 ? histPoints[histPoints.length - 1].label : undefined;
+
+  const futurePoints =
+    arena?.future_24h.map((f) => ({
+      label: fmtTime(f.ts_utc),
+      load_gw: null as number | null,
+      official_gw: null as number | null,
+      ensemble_gw: null as number | null,
+      pytorch_gw: null as number | null,
+      hgb_gw: null as number | null,
+      future_gw: toGw(f.predicted_mwh),
+      band_range: [toGw(f.pred_low_mwh) ?? 0, toGw(f.pred_high_mwh) ?? 0] as [number, number],
+      price_eur_mwh: null as number | null,
+      renewable_share_pct: null as number | null,
+    })) ?? [];
+
+  // Connect the last historical point smoothly to the future line
+  if (histPoints.length > 0 && futurePoints.length > 0) {
+    const lastHist = histPoints[histPoints.length - 1];
+    lastHist.future_gw = lastHist.load_gw;
+  }
+
+  const combinedChart = [...histPoints, ...futurePoints];
   const topScore = arena?.scorecards[0];
+  const kp = arena?.key_predictions;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Header */}
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+    <div className="min-h-screen bg-[#070b14] text-slate-100">
+      {/* Compact Header */}
+      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-[#070b14]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
               <Zap className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-white">GridPulse Arena</h1>
-              <p className="text-xs text-slate-400">
-                Deutsche SMARD-Energiedaten · ML-Prognose-Duell · Aktien-Impact-Check · KI-Tool-Agent
-              </p>
+              <h1 className="text-base font-bold tracking-tight text-white">GridPulse Arena</h1>
+              <p className="text-[11px] text-slate-400">Stromnetz-Prognose · Aktien-Check · KI-Agent</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <a
               href={`${api.baseUrl}/metrics`}
               target="_blank"
               rel="noreferrer"
-              className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700"
+              className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-400 hover:border-slate-700 hover:text-slate-200"
             >
-              Prometheus /metrics
+              /metrics
             </a>
             <a
               href={`${api.baseUrl}/docs`}
               target="_blank"
               rel="noreferrer"
-              className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700"
+              className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-400 hover:border-slate-700 hover:text-slate-200"
             >
-              Swagger / OpenAPI
+              API Docs
             </a>
             <button
               onClick={handleSync}
               disabled={syncing}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-              {syncing ? "Synchronisiere..." : "Live-Sync (SMARD + Aktien)"}
+              {syncing ? "Sync..." : "Live-Sync"}
             </button>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-6 pb-2">
+        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-6 pb-2.5">
           {(
             [
-              ["arena", "Prognose-Arena (ML vs. SMARD)", Activity],
-              ["stocks", "Aktien-Impact & Backtest", TrendingUp],
-              ["agent", "KI-Analyse-Agent (Tool-Trace)", Bot],
-              ["anomalies", `Anomalie-Explorer (${anomalies.length})`, AlertTriangle],
-              ["csv", "CSV-Test & Architektur", Upload],
+              ["arena", "Prognose & 24h-Ausblick", Activity],
+              ["stocks", "Aktien-Impact", TrendingUp],
+              ["agent", "KI-Agent", Bot],
+              ["anomalies", `Anomalien (${anomalies.length})`, AlertTriangle],
+              ["csv", "CSV & Stack", Upload],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -209,206 +245,305 @@ export default function App() {
                 setTab(id);
                 setError(null);
               }}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
                 tab === id
-                  ? "bg-slate-800 text-emerald-400 ring-1 ring-emerald-500/40"
-                  : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+                  ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40"
+                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
               {label}
             </button>
           ))}
-        </div>
+        </nav>
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
         {error && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">
+          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200">
             {error}
           </div>
         )}
 
-        {/* Top KPI Strip */}
+        {/* HERO KEY METRICS & KEY PREDICTIONS */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Prognose-Sieger (Test-Split)</span>
-              <Activity className="h-4 w-4 text-emerald-400" />
+          {/* Card 1: 24h Peak Prediction */}
+          <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/40 via-slate-900 to-slate-900 p-5">
+            <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-emerald-400">
+              <span>24h Peak-Prognose</span>
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div className="mt-2 text-sm font-semibold text-white">
-              {topScore ? topScore.label : "Laedt..."}
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-white">
+                {kp ? `${kp.next_peak_gw.toFixed(1)} GW` : "–"}
+              </span>
+              <span className="text-xs text-slate-400">{kp ? fmtTime(kp.next_peak_ts_utc) : ""}</span>
             </div>
-            <div className="mt-1 text-xs text-emerald-400">
-              {topScore ? `MAE: ${topScore.mae_mwh.toLocaleString("de-DE")} MWh (${topScore.mape_pct} %)` : "–"}
+            <div className="mt-2 flex items-center justify-between text-xs">
+              <span className="text-slate-400">Tief: {kp ? `${kp.next_low_gw.toFixed(1)} GW` : "–"}</span>
+              {kp && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    kp.grid_status === "Preisspitzen-Risiko"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : kp.grid_status === "Erhoehte Last"
+                        ? "bg-sky-500/20 text-sky-300"
+                        : "bg-emerald-500/20 text-emerald-300"
+                  }`}
+                >
+                  {kp.grid_status}
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Datenbank-Bestand (PostgreSQL)</span>
-              <Database className="h-4 w-4 text-sky-400" />
+          {/* Card 2: Best Model Accuracy */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+            <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              <span>Bestes Modell</span>
+              <Activity className="h-4 w-4 text-purple-400" />
             </div>
-            <div className="mt-2 text-lg font-bold text-white">
-              {health ? `${health.energy_rows.toLocaleString("de-DE")} Std.` : "–"}
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-white">
+                {topScore ? `${topScore.mape_pct} %` : "–"}
+              </span>
+              <span className="text-xs text-emerald-400">Fehler (MAPE)</span>
             </div>
-            <div className="mt-1 text-xs text-slate-400">
-              {health ? `${health.stock_rows} Aktien-Tage · ${health.prediction_rows} ML-Prognosen` : "–"}
+            <div className="mt-2 flex items-center justify-between text-xs">
+              <span className="truncate text-slate-300">{topScore ? topScore.label : "–"}</span>
+              <span className="ml-2 shrink-0 font-mono text-purple-300">
+                {topScore ? `R² ${topScore.r2_score}` : ""}
+              </span>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Erkannte Netz-Anomalien</span>
-              <AlertTriangle className="h-4 w-4 text-amber-400" />
+          {/* Card 3: Live Price & Renewables */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+            <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              <span>Strompreis &amp; Grünstrom</span>
+              <Zap className="h-4 w-4 text-amber-400" />
             </div>
-            <div className="mt-2 text-lg font-bold text-white">{health?.anomaly_rows ?? "–"}</div>
-            <div className="mt-1 text-xs text-slate-400">Preisspitzen, Dunkelflauten & Negativpreise</div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-white">
+                {kp?.latest_price_eur_mwh != null ? `${kp.latest_price_eur_mwh.toFixed(0)} €` : "–"}
+              </span>
+              <span className="text-xs text-slate-400">/ MWh</span>
+            </div>
+            <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+              <span>Erneuerbare: {kp?.latest_renewables_pct != null ? `${kp.latest_renewables_pct} %` : "–"}</span>
+              <span>{health ? `${health.energy_rows} Std. DB` : ""}</span>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Aktien-Backtest (Ehrlichkeits-Check)</span>
+          {/* Card 4: Honest Stock Signal */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+            <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              <span>Aktien-Backtest</span>
               <TrendingUp className="h-4 w-4 text-indigo-400" />
             </div>
-            <div className="mt-2 text-lg font-bold text-white">
-              {stockImpact?.backtest_hit_rate_pct != null ? `${stockImpact.backtest_hit_rate_pct} %` : "–"}
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-white">
+                {stockImpact?.backtest_hit_rate_pct != null ? `${stockImpact.backtest_hit_rate_pct} %` : "–"}
+              </span>
+              <span className="text-xs text-slate-400">Trefferquote</span>
             </div>
-            <div className="mt-1 text-xs text-slate-400">
-              {stockImpact ? `${stockImpact.aligned_days} gemeinsame Handelstage (5 DE-Aktien)` : "–"}
+            <div className="mt-2 flex items-center justify-between text-xs">
+              <span className="text-slate-400">5 DE-Aktien</span>
+              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+                Rauschen dominiert
+              </span>
             </div>
           </div>
         </section>
 
-        {loading && !arena ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-10 text-center text-sm text-slate-400">
-            Lade Live-Daten & ML-Auswertung...
+        {loading && !arena && (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-12 text-center text-sm text-slate-400">
+            Lade Live-Daten...
           </div>
-        ) : null}
+        )}
 
-        {/* TAB 1: PROGNOSE-ARENA */}
+        {/* TAB 1: PROGNOSE-ARENA & 24H-VORHERSAGE */}
         {tab === "arena" && arena && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold text-white">
-                    Live-Duell: Echte Netzlast vs. Offizielle SMARD-Prognose vs. Eigenes ML-Modell
+                    Stromverbrauch (GW): Ist vs. SMARD vs. +24h KI-Vorhersage
                   </h2>
-                  <p className="text-xs text-slate-400">{arena.summary_note}</p>
+                  <p className="text-xs text-slate-400">
+                    Links: Backtest · Rechts von „JETZT“: 24h-Prognose mit 90%-Korridor
+                  </p>
                 </div>
-                <div className="flex gap-1.5">
-                  {[72, 168, 336].map((h) => (
-                    <button
-                      key={h}
-                      onClick={() => setHours(h)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                        hours === h
-                          ? "bg-emerald-600 text-white"
-                          : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                      }`}
-                    >
-                      {h === 72 ? "3 Tage" : h === 168 ? "7 Tage" : "14 Tage"}
-                    </button>
-                  ))}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => setShowAllModels((v) => !v)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium ring-1 ${
+                      showAllModels
+                        ? "bg-purple-500/20 text-purple-300 ring-purple-500/40"
+                        : "bg-slate-800/80 text-slate-400 ring-slate-700 hover:text-white"
+                    }`}
+                  >
+                    {showAllModels ? "Alle Modelle: AN" : "+ PyTorch / HGB einzeln"}
+                  </button>
+                  <div className="flex rounded-lg bg-slate-950 p-0.5 ring-1 ring-slate-800">
+                    {[48, 96, 168].map((h) => (
+                      <button
+                        key={h}
+                        onClick={() => setHours(h)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                          hours === h ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {h === 48 ? "2T" : h === 96 ? "4T" : "7T"}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="h-80 w-full">
+              <div className="h-[360px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartPoints}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                    <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} minTickGap={30} />
-                    <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} domain={["auto", "auto"]} />
+                  <ComposedChart data={combinedChart} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="futureBand" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#10b981" stopOpacity={0.28} />
+                        <stop offset="100%" stopColor="#10b981" stopOpacity={0.05} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 11 }} minTickGap={34} />
+                    <YAxis
+                      tick={{ fill: "#94a3b8", fontSize: 11 }}
+                      domain={["auto", "auto"]}
+                      unit=" GW"
+                      width={58}
+                    />
                     <Tooltip
-                      contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155", fontSize: 12 }}
+                      contentStyle={{
+                        backgroundColor: "#0b1220",
+                        borderColor: "#334155",
+                        borderRadius: "10px",
+                        fontSize: 12,
+                      }}
                     />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                    {splitLabel && (
+                      <ReferenceLine
+                        x={splitLabel}
+                        stroke="#10b981"
+                        strokeDasharray="4 4"
+                        label={{
+                          value: "JETZT → +24h",
+                          position: "insideTopRight",
+                          fill: "#34d399",
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      />
+                    )}
+                    <Area
+                      type="monotone"
+                      dataKey="band_range"
+                      name="90%-Prognoseband"
+                      stroke="none"
+                      fill="url(#futureBand)"
+                    />
                     <Line
                       type="monotone"
-                      dataKey="load_mwh"
-                      name="Echte Netzlast (MWh)"
+                      dataKey="load_gw"
+                      name="Ist-Verbrauch"
                       stroke="#f8fafc"
-                      strokeWidth={2.2}
+                      strokeWidth={2.5}
                       dot={false}
+                      isAnimationActive={false}
                     />
                     <Line
                       type="monotone"
-                      dataKey="official_forecast_mwh"
-                      name="Offizielle SMARD-Prognose"
+                      dataKey="official_gw"
+                      name="SMARD-Prognose"
                       stroke="#38bdf8"
                       strokeWidth={1.8}
-                      strokeDasharray="4 4"
+                      strokeDasharray="5 4"
                       dot={false}
+                      isAnimationActive={false}
                     />
                     <Line
                       type="monotone"
-                      dataKey="ml_hgb_mwh"
-                      name="Eigenes ML (HistGradientBoosting)"
+                      dataKey="ensemble_gw"
+                      name="Ensemble (Backtest)"
                       stroke="#10b981"
                       strokeWidth={2.2}
                       dot={false}
+                      isAnimationActive={false}
                     />
                     <Line
                       type="monotone"
-                      dataKey="ml_pytorch_mwh"
-                      name="Eigenes PyTorch-Netz (GridLoadMLP)"
-                      stroke="#c084fc"
-                      strokeWidth={2.0}
+                      dataKey="future_gw"
+                      name="+24h Vorhersage"
+                      stroke="#34d399"
+                      strokeWidth={3}
+                      strokeDasharray="6 3"
                       dot={false}
+                      isAnimationActive={false}
                     />
-                    <Line
-                      type="monotone"
-                      dataKey="ml_ridge_mwh"
-                      name="Eigenes Linear-Modell (Ridge)"
-                      stroke="#f59e0b"
-                      strokeWidth={1.5}
-                      dot={false}
-                    />
-                  </LineChart>
+                    {showAllModels && (
+                      <Line
+                        type="monotone"
+                        dataKey="pytorch_gw"
+                        name="PyTorch Residual-Netz"
+                        stroke="#c084fc"
+                        strokeWidth={1.6}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    )}
+                    {showAllModels && (
+                      <Line
+                        type="monotone"
+                        dataKey="hgb_gw"
+                        name="HistGradientBoosting"
+                        stroke="#f59e0b"
+                        strokeWidth={1.6}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    )}
+                  </ComposedChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* Scorecards + Price/Renewables Chart */}
+            {/* Clean Scorecards + Price/Renewables */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-                <h3 className="mb-3 text-sm font-semibold text-white">
-                  Modell-Scorecards (identisches ungesehenes Testfenster)
-                </h3>
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-white">Modell-Ranking (gleiches Testfenster)</h3>
+                  <span className="text-[11px] text-slate-400">kleinerer Fehler = besser</span>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800 text-slate-400">
+                    <thead className="border-b border-slate-800 text-[11px] text-slate-400">
                       <tr>
-                        <th className="py-2 pr-3">Modell</th>
-                        <th className="py-2 pr-3">MAE (MWh)</th>
-                        <th className="py-2 pr-3">RMSE</th>
-                        <th className="py-2 pr-3">MAPE</th>
-                        <th className="py-2">vs. SMARD</th>
+                        <th className="py-2 pr-2">Modell</th>
+                        <th className="py-2 pr-2">MAPE</th>
+                        <th className="py-2 pr-2">MAE (GW)</th>
+                        <th className="py-2">R²</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/70">
+                    <tbody className="divide-y divide-slate-800/60">
                       {arena.scorecards.map((c, idx) => (
-                        <tr key={c.model_name} className={idx === 0 ? "bg-emerald-950/30" : ""}>
-                          <td className="py-2.5 pr-3 font-medium text-slate-200">{c.label}</td>
-                          <td className="py-2.5 pr-3 font-mono text-white">
-                            {c.mae_mwh.toLocaleString("de-DE")}
+                        <tr key={c.model_name} className={idx === 0 ? "bg-emerald-500/10" : ""}>
+                          <td className="py-2.5 pr-2 font-medium text-slate-100">
+                            {idx === 0 && <span className="mr-1.5 text-emerald-400">★</span>}
+                            {c.label}
                           </td>
-                          <td className="py-2.5 pr-3 font-mono text-slate-300">
-                            {c.rmse_mwh.toLocaleString("de-DE")}
+                          <td className="py-2.5 pr-2 font-mono font-semibold text-white">{c.mape_pct} %</td>
+                          <td className="py-2.5 pr-2 font-mono text-slate-300">
+                            {(c.mae_mwh / 1000).toFixed(2)} GW
                           </td>
-                          <td className="py-2.5 pr-3 font-mono text-slate-300">{c.mape_pct} %</td>
-                          <td className="py-2.5 font-mono">
-                            {c.beats_official_pct == null ? (
-                              "–"
-                            ) : c.beats_official_pct > 0 ? (
-                              <span className="text-emerald-400">+{c.beats_official_pct} % besser</span>
-                            ) : c.beats_official_pct < 0 ? (
-                              <span className="text-amber-400">{c.beats_official_pct} %</span>
-                            ) : (
-                              <span className="text-slate-400">Referenz</span>
-                            )}
-                          </td>
+                          <td className="py-2.5 font-mono text-emerald-300">{c.r2_score}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -416,19 +551,35 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-                <h3 className="mb-3 text-sm font-semibold text-white">
-                  Day-Ahead-Strompreis (EUR/MWh) & Erneuerbaren-Anteil (%)
-                </h3>
-                <div className="h-60 w-full">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                <h3 className="mb-4 text-sm font-semibold text-white">Strompreis (€/MWh) &amp; Erneuerbare (%)</h3>
+                <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartPoints}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <AreaChart data={histPoints}>
+                      <defs>
+                        <linearGradient id="renewFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
+                          <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
                       <XAxis dataKey="label" tick={{ fill: "#94a3b8", fontSize: 10 }} minTickGap={35} />
-                      <YAxis yAxisId="left" tick={{ fill: "#f59e0b", fontSize: 10 }} />
-                      <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: "#10b981", fontSize: 10 }} />
+                      <YAxis yAxisId="left" tick={{ fill: "#f59e0b", fontSize: 10 }} width={40} />
+                      <YAxis
+                        yAxisId="right"
+                        orientation="right"
+                        domain={[0, 100]}
+                        tick={{ fill: "#10b981", fontSize: 10 }}
+                        unit="%"
+                        width={42}
+                      />
                       <Tooltip
-                        contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155", fontSize: 12 }}
+                        contentStyle={{
+                          backgroundColor: "#0b1220",
+                          borderColor: "#334155",
+                          borderRadius: "10px",
+                          fontSize: 12,
+                        }}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       <Area
@@ -437,17 +588,18 @@ export default function App() {
                         dataKey="renewable_share_pct"
                         name="Erneuerbare (%)"
                         stroke="#10b981"
-                        fill="#10b981"
-                        fillOpacity={0.18}
+                        fill="url(#renewFill)"
+                        isAnimationActive={false}
                       />
                       <Line
                         yAxisId="left"
                         type="monotone"
                         dataKey="price_eur_mwh"
-                        name="Strompreis (EUR/MWh)"
+                        name="Strompreis (€/MWh)"
                         stroke="#f59e0b"
                         strokeWidth={2}
                         dot={false}
+                        isAnimationActive={false}
                       />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -457,23 +609,18 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 2: AKTIEN-IMPACT & BACKTEST */}
+        {/* TAB 2: AKTIEN-IMPACT */}
         {tab === "stocks" && stockImpact && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/30 p-4 text-xs leading-relaxed text-indigo-100">
-              <div className="font-semibold text-indigo-300">Ehrlicher Realitaets-Check (Event-Study)</div>
-              <p className="mt-1">{stockImpact.honest_conclusion}</p>
-              <p className="mt-2 text-[11px] text-slate-400">{stockImpact.disclaimer}</p>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-white">
-                    Aktienkurs vs. taeglicher deutscher Strompreis ({selectedTicker})
+                  <h2 className="text-base font-semibold text-white">
+                    {selectedTicker} Kurs vs. deutscher Strompreis
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Waehle eine Energie- oder Industrie-Aktie fuer die Ueberlagerung mit SMARD-Spotpreisen
+                    Backtest-Trefferquote: <strong className="text-white">{stockImpact.backtest_hit_rate_pct} %</strong> ·
+                    Ehrliches Ergebnis: kurzfristig dominiert Marktrauschen (keine Anlageberatung)
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -481,13 +628,13 @@ export default function App() {
                     <button
                       key={it.ticker}
                       onClick={() => setSelectedTicker(it.ticker)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
                         selectedTicker === it.ticker
                           ? "bg-indigo-600 text-white"
                           : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                       }`}
                     >
-                      {it.ticker} ({it.company_name.split(" ")[0]})
+                      {it.company_name.split(" ")[0]}
                     </button>
                   ))}
                 </div>
@@ -496,85 +643,74 @@ export default function App() {
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={stockSeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
                     <XAxis dataKey="trade_date" tick={{ fill: "#94a3b8", fontSize: 10 }} minTickGap={20} />
-                    <YAxis yAxisId="left" domain={["auto", "auto"]} tick={{ fill: "#818cf8", fontSize: 10 }} />
+                    <YAxis yAxisId="left" domain={["auto", "auto"]} tick={{ fill: "#818cf8", fontSize: 10 }} unit="€" />
                     <YAxis yAxisId="right" orientation="right" tick={{ fill: "#f59e0b", fontSize: 10 }} />
                     <Tooltip
-                      contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155", fontSize: 12 }}
+                      contentStyle={{
+                        backgroundColor: "#0b1220",
+                        borderColor: "#334155",
+                        borderRadius: "10px",
+                        fontSize: 12,
+                      }}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Line
                       yAxisId="left"
                       type="monotone"
                       dataKey="close_price"
-                      name={`${selectedTicker} Schlusskurs (EUR)`}
+                      name={`${selectedTicker} (€)`}
                       stroke="#818cf8"
-                      strokeWidth={2.2}
+                      strokeWidth={2.5}
                       dot={false}
+                      isAnimationActive={false}
                     />
                     <Area
                       yAxisId="right"
                       type="monotone"
                       dataKey="avg_price_eur_mwh"
-                      name="Ø Strompreis (EUR/MWh)"
+                      name="Ø Strompreis (€/MWh)"
                       stroke="#f59e0b"
                       fill="#f59e0b"
                       fillOpacity={0.14}
+                      isAnimationActive={false}
                     />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <h3 className="mb-3 text-sm font-semibold text-white">
-                Statistische Event-Study: Reaktion nach Strompreis-Spitzen & Dunkelflauten
-              </h3>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <h3 className="mb-3 text-sm font-semibold text-white">Event-Study nach Preisspitzen &amp; Dunkelflauten</h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-800 text-slate-400">
+                  <thead className="border-b border-slate-800 text-[11px] text-slate-400">
                     <tr>
                       <th className="py-2 pr-3">Aktie</th>
-                      <th className="py-2 pr-3">Rolle im Energiesystem</th>
                       <th className="py-2 pr-3">Kurs</th>
                       <th className="py-2 pr-3">Korr. Preis</th>
-                      <th className="py-2 pr-3">Ø T+1 nach Spitze</th>
-                      <th className="py-2 pr-3">Ø T+3 nach Spitze</th>
-                      <th className="py-2 pr-3">Ø T+1 Dunkelflaute</th>
+                      <th className="py-2 pr-3">Ø T+1 Spitze</th>
+                      <th className="py-2 pr-3">Ø T+3 Spitze</th>
                       <th className="py-2">Signal</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-slate-800/60">
                     {stockImpact.items.map((s) => (
                       <tr key={s.ticker}>
                         <td className="py-2.5 pr-3 font-semibold text-white">
-                          {s.company_name} <span className="text-slate-400">({s.ticker})</span>
+                          {s.company_name} <span className="font-normal text-slate-500">({s.ticker})</span>
                         </td>
-                        <td className="py-2.5 pr-3 text-slate-300">{s.sector_role}</td>
                         <td className="py-2.5 pr-3 font-mono text-white">{s.latest_close.toFixed(2)} €</td>
-                        <td className="py-2.5 pr-3 font-mono text-slate-300">
-                          {s.corr_with_price ?? "–"}
-                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-slate-300">{s.corr_with_price ?? "–"}</td>
                         <td className="py-2.5 pr-3 font-mono">
                           {s.avg_return_1d_after_price_spike != null ? `${s.avg_return_1d_after_price_spike} %` : "–"}
                         </td>
                         <td className="py-2.5 pr-3 font-mono">
                           {s.avg_return_3d_after_price_spike != null ? `${s.avg_return_3d_after_price_spike} %` : "–"}
                         </td>
-                        <td className="py-2.5 pr-3 font-mono">
-                          {s.avg_return_1d_after_dunkelflaute != null ? `${s.avg_return_1d_after_dunkelflaute} %` : "–"}
-                        </td>
                         <td className="py-2.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                              s.signal_strength === "auffaellig"
-                                ? "bg-emerald-500/20 text-emerald-300"
-                                : s.signal_strength === "moderat"
-                                  ? "bg-amber-500/20 text-amber-300"
-                                  : "bg-slate-800 text-slate-400"
-                            }`}
-                          >
+                          <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
                             {s.signal_strength}
                           </span>
                         </td>
@@ -587,18 +723,11 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: KI-ANALYSE-AGENT MIT LIVE TOOL-TRACE */}
+        {/* TAB 3: KI-AGENT */}
         {tab === "agent" && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="text-sm font-semibold text-white">
-                KI-Analyse-Agent (Read-Only SQL-Tools + Structured Output + Kosten/Latenz)
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Der Agent erfindet keine Zahlen: Er ruft zuerst 4 geprüfte Read-Only-Tools auf und zeigt jeden Schritt rechts im Trace.
-              </p>
-
-              <div className="mt-3 flex flex-wrap gap-2">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <div className="flex flex-wrap gap-2">
                 {PRESET_QUESTIONS.map((pq, i) => (
                   <button
                     key={i}
@@ -606,102 +735,91 @@ export default function App() {
                       setAgentQuestion(pq);
                       void handleRunAgent(pq);
                     }}
-                    className="rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-left text-xs text-slate-300 hover:border-emerald-500/50 hover:text-white"
+                    className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:border-emerald-500/50 hover:text-white"
                   >
-                    Beispiel {i + 1}: {pq.slice(0, 68)}...
+                    {pq}
                   </button>
                 ))}
               </div>
 
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+              <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
                 <input
                   value={agentQuestion}
                   onChange={(e) => setAgentQuestion(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-                  placeholder="Frage an den Energie- & Aktien-Agenten..."
+                  className="flex-1 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
                 />
                 <button
                   onClick={() => void handleRunAgent()}
                   disabled={agentLoading}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <Bot className="h-4 w-4" />
-                  {agentLoading ? "Agent analysiert..." : "Agent ausfuehren"}
+                  {agentLoading ? "Analysiert..." : "Agent starten"}
                 </button>
               </div>
             </div>
 
             {agentReport && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Left 2 cols: Grounded Report + Stock Impact Guesses */}
                 <div className="space-y-4 lg:col-span-2">
-                  <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
-                        Modus: {agentReport.mode}
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                    <div className="mb-3 flex items-center justify-between text-xs">
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-300">
+                        {agentReport.mode}
                       </span>
-                      <span className="font-mono text-xs text-slate-400">
-                        Latenz: {agentReport.latency_ms} ms · Kosten: ${agentReport.estimated_cost_usd.toFixed(4)}
+                      <span className="font-mono text-slate-400">
+                        {agentReport.latency_ms} ms · ${agentReport.estimated_cost_usd.toFixed(4)}
                       </span>
                     </div>
-                    <p className="text-sm leading-relaxed text-slate-100">{agentReport.summary}</p>
-                    <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
+                    <p className="text-sm leading-relaxed text-white">{agentReport.summary}</p>
+                    <ul className="mt-3 space-y-1 text-xs text-slate-300">
                       {agentReport.key_findings.map((kf, idx) => (
                         <li key={idx} className="flex gap-2">
-                          <span className="text-emerald-400">•</span>
+                          <ArrowUpRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                           <span>{kf}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
 
-                  <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-                    <h3 className="mb-3 text-sm font-semibold text-white">
-                      Strukturierter Aktien-Impact-Guess (Daten-basiert, ehrlich kalibriert)
-                    </h3>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {agentReport.stock_impact_guesses.map((g) => (
-                        <div key={g.ticker} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-white">
-                              {g.company_name} ({g.ticker})
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                                g.direction === "leicht positiv"
-                                  ? "bg-emerald-500/20 text-emerald-300"
-                                  : g.direction === "leicht negativ"
-                                    ? "bg-rose-500/20 text-rose-300"
-                                    : "bg-slate-800 text-slate-300"
-                              }`}
-                            >
-                              {g.direction} · Konfidenz: {g.confidence}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-xs leading-relaxed text-slate-400">{g.rationale}</p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {agentReport.stock_impact_guesses.map((g) => (
+                      <div key={g.ticker} className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white">{g.company_name}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              g.direction === "leicht positiv"
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : g.direction === "leicht negativ"
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-slate-800 text-slate-300"
+                            }`}
+                          >
+                            {g.direction} ({g.confidence})
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                    <p className="mt-3 text-[11px] text-slate-500">{agentReport.disclaimer}</p>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">{g.rationale}</p>
+                      </div>
+                    ))}
                   </div>
+                  <p className="text-[11px] text-slate-500">{agentReport.disclaimer}</p>
                 </div>
 
-                {/* Right col: X-Ray Tool Trace */}
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-                  <h3 className="mb-3 text-sm font-semibold text-white">Agent Tool-Trace (Roentgenblick)</h3>
-                  <div className="space-y-3">
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Read-Only Tool-Trace
+                  </h3>
+                  <div className="space-y-2.5">
                     {agentReport.tool_trace.map((step) => (
-                      <div key={step.step} className="rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs">
+                      <div key={step.step} className="rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs">
                         <div className="flex items-center justify-between">
                           <span className="font-mono font-semibold text-emerald-400">
                             #{step.step} {step.tool_name}()
                           </span>
-                          <span className="font-mono text-[11px] text-slate-400">{step.duration_ms} ms</span>
+                          <span className="font-mono text-[10px] text-slate-500">{step.duration_ms} ms</span>
                         </div>
-                        <div className="mt-1 font-mono text-[11px] text-slate-500">
-                          args: {JSON.stringify(step.arguments)}
-                        </div>
-                        <div className="mt-1.5 break-all rounded bg-slate-900 p-2 font-mono text-[10px] text-slate-300">
+                        <div className="mt-1.5 truncate font-mono text-[10px] text-slate-400">
                           {step.result_summary}
                         </div>
                       </div>
@@ -713,31 +831,29 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 4: ANOMALIE-EXPLORER */}
+        {/* TAB 4: ANOMALIEN */}
         {tab === "anomalies" && (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-            <h2 className="mb-3 text-sm font-semibold text-white">
-              Automatisch erkannte Netz- & Preis-Anomalien (SMARD)
-            </h2>
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+            <h2 className="mb-3 text-sm font-semibold text-white">Erkannte Netz-Anomalien</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
+                <thead className="border-b border-slate-800 text-[11px] text-slate-400">
                   <tr>
-                    <th className="py-2 pr-3">Zeitpunkt (UTC)</th>
+                    <th className="py-2 pr-3">Zeit (UTC)</th>
                     <th className="py-2 pr-3">Typ</th>
                     <th className="py-2 pr-3">Schwere</th>
                     <th className="py-2 pr-3">Wert</th>
-                    <th className="py-2">Erklaerung</th>
+                    <th className="py-2">Kurzinfo</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-slate-800/60">
                   {anomalies.map((a, idx) => (
                     <tr key={`${a.ts_utc}-${a.event_type}-${idx}`}>
-                      <td className="py-2.5 pr-3 font-mono text-slate-300">{fmtShortDate(a.ts_utc)}</td>
-                      <td className="py-2.5 pr-3 font-semibold text-white">{a.event_type}</td>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-2 pr-3 font-mono text-slate-400">{fmtTime(a.ts_utc)}</td>
+                      <td className="py-2 pr-3 font-semibold text-white">{a.event_type}</td>
+                      <td className="py-2 pr-3">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] ${
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                             a.severity === "hoch"
                               ? "bg-rose-500/20 text-rose-300"
                               : "bg-amber-500/20 text-amber-300"
@@ -746,8 +862,8 @@ export default function App() {
                           {a.severity}
                         </span>
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-slate-200">{a.metric_value}</td>
-                      <td className="py-2.5 text-slate-400">{a.description}</td>
+                      <td className="py-2 pr-3 font-mono text-slate-200">{a.metric_value}</td>
+                      <td className="py-2 text-slate-400">{a.description}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -756,18 +872,14 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: CSV-DEMO & ARCHITEKTUR */}
+        {/* TAB 5: CSV & STACK */}
         {tab === "csv" && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="text-sm font-semibold text-white">Eigene Zeitreihen-CSV live testen</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Lade eine CSV mit numerischer Spalte (z. B. <code>load_mwh</code> oder <code>value</code>) hoch – das Backend vergleicht sofort Naive Lag-1 vs. Ridge Regression.
-              </p>
-
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <label className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700">
-                  CSV-Datei auswaehlen
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <h2 className="text-sm font-semibold text-white">Eigene Zeitreihen-CSV testen</h2>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <label className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700">
+                  CSV hochladen
                   <input
                     type="file"
                     accept=".csv"
@@ -782,58 +894,52 @@ export default function App() {
                 </label>
                 <button
                   onClick={() => void handleSampleCsv()}
-                  className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                  className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
                 >
                   1-Klick Beispiel-CSV testen
                 </button>
               </div>
 
               {csvResult && (
-                <div className="mt-4 space-y-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs">
-                  <div className="font-semibold text-emerald-400">
-                    {csvResult.filename} ({csvResult.rows_parsed} Zeilen)
+                <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs">
+                  <div>
+                    <div className="text-[10px] text-slate-500">Baseline MAE</div>
+                    <div className="mt-1 text-base font-bold text-white">{csvResult.mae_baseline}</div>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 font-mono">
-                    <div>
-                      <div className="text-slate-500">Baseline MAE</div>
-                      <div className="text-white">{csvResult.mae_baseline}</div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">ML Ridge MAE</div>
-                      <div className="text-emerald-400">{csvResult.mae_ml_model}</div>
-                    </div>
-                    <div>
-                      <div className="text-slate-500">Verbesserung</div>
-                      <div className="text-sky-400">{csvResult.improvement_pct} %</div>
-                    </div>
+                  <div>
+                    <div className="text-[10px] text-slate-500">ML Ridge MAE</div>
+                    <div className="mt-1 text-base font-bold text-emerald-400">{csvResult.mae_ml_model}</div>
                   </div>
-                  <div className="text-slate-400">{csvResult.note}</div>
+                  <div>
+                    <div className="text-[10px] text-slate-500">Verbesserung</div>
+                    <div className="mt-1 text-base font-bold text-sky-400">+{csvResult.improvement_pct} %</div>
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="text-sm font-semibold text-white">Architektur-Entscheidungen (ADRs im Repo)</h2>
-              <ul className="mt-3 space-y-2.5 text-xs text-slate-300">
-                <li>
-                  <strong className="text-white">ADR-001 PostgreSQL statt CSV:</strong> Idempotente UPSERTs, Indizes und SQL-Views fuer Energie-Aktien-Joins.
-                </li>
-                <li>
-                  <strong className="text-white">ADR-002 ML + Tool-Agent trennen:</strong> Deterministische Zahlen per scikit-learn/SQL; KI-Agent ruft nur Read-Only-Tools auf und halluziniert keine Metriken.
-                </li>
-                <li>
-                  <strong className="text-white">ADR-003 FastAPI + Pydantic v2:</strong> Strikte Vertragssicherheit & automatische OpenAPI/Swagger-Doku.
-                </li>
-                <li>
-                  <strong className="text-white">ADR-004 Docker Compose:</strong> 3 isolierte Container (DB, Backend, Frontend) mit Healthchecks — 1 Befehl zum Starten.
-                </li>
-                <li>
-                  <strong className="text-white">ADR-005 Ehrlicher Aktien-Backtest:</strong> Klare Trennung zwischen gut vorhersagbarer Stromlast und stark verrauschten Aktienkursen.
-                </li>
-                <li>
-                  <strong className="text-white">ADR-006 PyTorch, Prometheus, K8s &amp; Playwright:</strong> Neuronales Netz im Benchmark, Live-<code>/metrics</code>-Scrape, Kubernetes-Manifeste &amp; automatische Browser-E2E-Tests.
-                </li>
-              </ul>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <h2 className="text-sm font-semibold text-white">Architektur (6 ADRs)</h2>
+              <div className="mt-3 grid grid-cols-1 gap-2 text-xs text-slate-300">
+                <div className="rounded-lg bg-slate-950 px-3 py-2">
+                  <strong className="text-white">ADR-001:</strong> PostgreSQL 16 + SQL-Views statt CSV
+                </div>
+                <div className="rounded-lg bg-slate-950 px-3 py-2">
+                  <strong className="text-white">ADR-002:</strong> Deterministisches ML + Read-Only KI-Agent
+                </div>
+                <div className="rounded-lg bg-slate-950 px-3 py-2">
+                  <strong className="text-white">ADR-003:</strong> FastAPI + Pydantic v2 + Swagger
+                </div>
+                <div className="rounded-lg bg-slate-950 px-3 py-2">
+                  <strong className="text-white">ADR-004:</strong> Docker Compose mit Healthchecks
+                </div>
+                <div className="rounded-lg bg-slate-950 px-3 py-2">
+                  <strong className="text-white">ADR-005:</strong> Ehrliche Aktien-Event-Study statt Hype
+                </div>
+                <div className="rounded-lg bg-slate-950 px-3 py-2">
+                  <strong className="text-white">ADR-006:</strong> PyTorch, Prometheus, K8s &amp; Playwright E2E
+                </div>
+              </div>
             </div>
           </div>
         )}

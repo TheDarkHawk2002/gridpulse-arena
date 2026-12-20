@@ -24,10 +24,11 @@ def test_arena_compare_returns_scorecards_and_points(client):
     assert r.status_code == 200
     body = r.json()
     assert len(body["points"]) == 72
-    assert len(body["scorecards"]) >= 4
+    assert len(body["future_24h"]) == 24
+    assert body["key_predictions"]["next_peak_gw"] > 0
+    assert len(body["scorecards"]) >= 5
     model_names = {c["model_name"] for c in body["scorecards"]}
-    assert "ml_pytorch_mlp" in model_names
-    assert "ml_hgb" in model_names
+    assert {"ml_ensemble", "ml_pytorch_mlp", "ml_hgb"}.issubset(model_names)
     # Scorecards must be sorted ascending by MAE
     maes = [c["mae_mwh"] for c in body["scorecards"]]
     assert maes == sorted(maes)

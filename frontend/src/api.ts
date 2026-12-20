@@ -15,6 +15,7 @@ export interface EnergyPoint {
   official_forecast_mwh: number | null;
   ml_hgb_mwh: number | null;
   ml_pytorch_mwh: number | null;
+  ml_ensemble_mwh: number | null;
   ml_ridge_mwh: number | null;
   solar_mwh: number | null;
   wind_onshore_mwh: number | null;
@@ -29,12 +30,33 @@ export interface ModelScorecard {
   mae_mwh: number;
   rmse_mwh: number;
   mape_pct: number;
+  r2_score: number;
   samples: number;
   beats_official_pct: number | null;
 }
 
+export interface FutureForecastPoint {
+  ts_utc: string;
+  predicted_mwh: number;
+  pred_low_mwh: number;
+  pred_high_mwh: number;
+}
+
+export interface KeyPredictions {
+  next_peak_gw: number;
+  next_peak_ts_utc: string;
+  next_low_gw: number;
+  next_low_ts_utc: string;
+  avg_24h_gw: number;
+  latest_price_eur_mwh: number | null;
+  latest_renewables_pct: number | null;
+  grid_status: "Entspannt" | "Erhoehte Last" | "Preisspitzen-Risiko";
+}
+
 export interface ArenaCompareResponse {
   points: EnergyPoint[];
+  future_24h: FutureForecastPoint[];
+  key_predictions: KeyPredictions | null;
   scorecards: ModelScorecard[];
   winner: string;
   summary_note: string;

@@ -1,6 +1,8 @@
 # GridPulse Arena
 
-**Full-Stack Data-, ML- & KI-Agenten-Plattform auf echten deutschen Energiedaten (SMARD) + ehrlichem Energie-zu-Aktien-Impact-Backtest.**
+[![GridPulse Arena CI](https://github.com/TheDarkHawk2002/gridpulse-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/TheDarkHawk2002/gridpulse-arena/actions/workflows/ci.yml)
+
+**Full-Stack Data-, ML- & KI-Agenten-Plattform auf echten deutschen Energiedaten (SMARD) + 24h-Zukunftsprognose + ehrlichem Energie-zu-Aktien-Impact-Backtest.**
 
 Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte Container (**PostgreSQL 16**, **FastAPI + ML/Agent-Backend**, **React + TypeScript Frontend**), ziehen automatisch echte stündliche deutsche Stromdaten von der Bundesnetzagentur (**SMARD API**) sowie historische Aktienkurse von 5 deutschen Energie-/Industrie-Aktien (**RWE, E.ON, Nordex, SMA Solar, BASF**) und stellen sie interaktiv gegenüber.
 
@@ -8,11 +10,11 @@ Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte C
 
 ## Was die Anwendung zeigt
 
-### 1. Prognose-Arena: Offizielle SMARD-Prognose vs. PyTorch & scikit-learn
-Chronologischer 75/25-Split ohne Data Leakage (streng kausale Lag-, Rolling- & Kalender-Features): Ein eigenes **PyTorch-Netz (`GridLoadMLP`)**, **`HistGradientBoostingRegressor`** und **`Ridge Regression`** treten auf identischen ungesehenen Teststunden gegen die offizielle SMARD-Verbrauchsprognose und eine naive 24h-Baseline an.
+### 1. Prognose-Arena & +24h-Zukunftsprognose (SMARD vs. PyTorch & Ensemble)
+Chronologischer 75/25-Split ohne Data Leakage (19 kausale Lag-, Trend- & Kalender-Features) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **PyTorch Residual-Netz (`GridLoadMLP`)** erreicht ohne Wetterdaten `3,24 %` MAPE (`R² 0,934`) und liegt damit fast auf Augenhöhe mit der offiziellen Netzbetreiber-Prognose (`2,86 %` MAPE, `R² 0,948`). Zusätzlich berechnet die App eine **+24h-Zukunftsprognose mit 90%-Konfidenzband** und hebt die wichtigsten **Key Predictions** (Peak-Last, Tiefstlast, Preisspitzen-Risiko) direkt hervor.
 
-![Prognose-Arena Top KPI](docs/screenshots/01b_prognose_arena_header.png)
-![Prognose-Arena Scorecards und Charts](docs/screenshots/01_prognose_arena.png)
+![Key Predictions und 24h-Prognose](docs/screenshots/01b_prognose_arena_header.png)
+![Modell-Ranking und Strompreis](docs/screenshots/01_prognose_arena.png)
 
 ### 2. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
 Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote statt Finanz-Hype.

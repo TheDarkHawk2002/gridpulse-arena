@@ -26,7 +26,7 @@ from app.metrics import (
     ML_BEST_MAE_MWH,
 )
 from app.ml.anomalies import detect_and_store_anomalies
-from app.ml.forecasting import compute_scorecards_from_db, train_and_evaluate_models
+from app.ml.forecasting import compute_scorecards_from_db, forecast_next_24h, train_and_evaluate_models
 from app.ml.stock_impact import compute_stock_event_study
 from app.models import AnomalyEvent, EnergyHourly, ModelPrediction, StockDaily
 from app.schemas import (
@@ -58,16 +58,18 @@ async def lifespan(_app: FastAPI):
             detect_and_store_anomalies(db)
             train_and_evaluate_models(db)
         else:
-            # Ensure newly added models (e.g. PyTorch GridLoadMLP) are trained on existing data
-            has_pytorch = (
+            # Ensure newly added ensemble & SMARD 411 forecast are synced on existing DB
+            has_ensemble = (
                 db.execute(
                     select(func.count(ModelPrediction.model_name)).where(
-                        ModelPrediction.model_name == "ml_pytorch_mlp"
+                        ModelPrediction.model_name == "ml_ensemble"
                     )
                 ).scalar_one()
                 > 0
             )
-            if not has_pytorch:
+            if not has_ensemble:
+                run_full_etl(db, allow_fallback=True)
+                detect_and_store_anomalies(db)
                 train_and_evaluate_models(db)
     finally:
         db.close()
@@ -175,6 +177,7 @@ def arena_compare(
                 official_forecast_mwh=e.official_forecast_mwh,
                 ml_hgb_mwh=pred_lookup.get((key_ts, "ml_hgb")),
                 ml_pytorch_mwh=pred_lookup.get((key_ts, "ml_pytorch_mlp")),
+                ml_ensemble_mwh=pred_lookup.get((key_ts, "ml_ensemble")),
                 ml_ridge_mwh=pred_lookup.get((key_ts, "ml_ridge")),
                 solar_mwh=e.solar_mwh,
                 wind_onshore_mwh=e.wind_onshore_mwh,
@@ -185,12 +188,17 @@ def arena_compare(
         )
 
     scorecards = compute_scorecards_from_db(db)
+    future_24h, key_preds = forecast_next_24h(db)
     winner = scorecards[0].label if scorecards else "Noch kein Modell trainiert"
-    note = (
-        "Strikt chronologischer 75/25-Split ohne Data Leakage: Alle Modelle wurden auf "
-        "identischen ungesehenen Teststunden gegen die echte SMARD-Netzlast bewertet."
+    note = "Chronologischer 75/25-Split ohne Data Leakage · +24h Zukunftsprognose mit 90%-Konfidenzband"
+    return ArenaCompareResponse(
+        points=points,
+        future_24h=future_24h,
+        key_predictions=key_preds,
+        scorecards=scorecards,
+        winner=winner,
+        summary_note=note,
     )
-    return ArenaCompareResponse(points=points, scorecards=scorecards, winner=winner, summary_note=note)
 
 
 @app.get("/api/anomalies", response_model=list[AnomalyItem], tags=["Anomalien"])

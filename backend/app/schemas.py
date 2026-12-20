@@ -29,6 +29,7 @@ class EnergyPoint(BaseModel):
     official_forecast_mwh: float | None
     ml_hgb_mwh: float | None = None
     ml_pytorch_mwh: float | None = None
+    ml_ensemble_mwh: float | None = None
     ml_ridge_mwh: float | None = None
     solar_mwh: float | None
     wind_onshore_mwh: float | None
@@ -43,12 +44,33 @@ class ModelScorecard(BaseModel):
     mae_mwh: float
     rmse_mwh: float
     mape_pct: float
+    r2_score: float = 0.0
     samples: int
     beats_official_pct: float | None = None
 
 
+class FutureForecastPoint(BaseModel):
+    ts_utc: datetime
+    predicted_mwh: float
+    pred_low_mwh: float
+    pred_high_mwh: float
+
+
+class KeyPredictions(BaseModel):
+    next_peak_gw: float
+    next_peak_ts_utc: datetime
+    next_low_gw: float
+    next_low_ts_utc: datetime
+    avg_24h_gw: float
+    latest_price_eur_mwh: float | None
+    latest_renewables_pct: float | None
+    grid_status: Literal["Entspannt", "Erhoehte Last", "Preisspitzen-Risiko"]
+
+
 class ArenaCompareResponse(BaseModel):
     points: list[EnergyPoint]
+    future_24h: list[FutureForecastPoint] = []
+    key_predictions: KeyPredictions | None = None
     scorecards: list[ModelScorecard]
     winner: str
     summary_note: str
