@@ -220,6 +220,9 @@ export function ArenaTab({
               </tbody>
             </table>
           </div>
+          <p className="mt-3 border-t border-slate-800/70 pt-2.5 text-[11px] text-slate-500">
+            <span className="font-semibold text-slate-400">Limitationen:</span> keine Werks-Fahrpläne · 1 Jahr getestet · 88 % Band-Coverage · März/Okt schwächer
+          </p>
         </div>
 
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">

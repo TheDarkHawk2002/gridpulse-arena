@@ -235,10 +235,15 @@ def stocks_series(
     return out
 
 
+MAX_CSV_BYTES = 2 * 1024 * 1024  # 2 MB DoS protection guard
+
+
 @router.post("/api/csv/analyze", response_model=CsvAnalysisResponse, tags=["CSV-Demo"])
 async def analyze_uploaded_csv(file: UploadFile = File(...)) -> CsvAnalysisResponse:
     """Upload any CSV with a numeric target column (e.g. load_mwh or value) to test Baseline vs. ML."""
-    raw = await file.read()
+    raw = await file.read(MAX_CSV_BYTES + 1)
+    if len(raw) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV zu gross (Limit: 2 MB).")
     try:
         df = pd.read_csv(io.BytesIO(raw))
     except Exception as exc:

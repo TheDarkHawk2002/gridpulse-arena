@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS anomaly_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_anomaly_events_ts ON anomaly_events (ts_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_anomaly_events_type_ts ON anomaly_events (event_type, ts_utc DESC);
 
 CREATE TABLE IF NOT EXISTS agent_runs (
     id                  SERIAL PRIMARY KEY,
@@ -69,6 +70,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     report_json         JSONB NOT NULL,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_agent_runs_created ON agent_runs (created_at DESC);
 
 -- Analytische Views fuer schnelle SQL-Abfragen (BI, API & Read-Only Agent-Tools)
 CREATE OR REPLACE VIEW v_daily_energy_summary AS

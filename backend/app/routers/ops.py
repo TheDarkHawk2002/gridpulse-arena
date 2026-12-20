@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import time
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -28,6 +29,8 @@ from app.ops import compute_ops_status
 from app.schemas import AgentReport, AgentRequest, HealthResponse, OpsStatusResponse, SyncResponse
 
 router = APIRouter()
+_LAST_SYNC_MONO: float = 0.0
+_SYNC_COOLDOWN_SEC: float = 10.0
 
 
 @router.get("/metrics", tags=["Observability"], include_in_schema=True)
@@ -63,6 +66,11 @@ def health(db: Session = Depends(get_db)) -> HealthResponse:
 
 @router.post("/api/sync", response_model=SyncResponse, tags=["ETL"])
 def sync_data(db: Session = Depends(get_db)) -> SyncResponse:
+    global _LAST_SYNC_MONO
+    now_m = time.monotonic()
+    if os.getenv("TESTING") != "1" and (now_m - _LAST_SYNC_MONO) < _SYNC_COOLDOWN_SEC:
+        raise HTTPException(status_code=429, detail="Sync-Cooldown aktiv (bitte kurz warten).")
+    _LAST_SYNC_MONO = now_m
     t0 = time.perf_counter()
     etl_res = run_full_etl(db, allow_fallback=True)
     anomalies_count = detect_and_store_anomalies(db)

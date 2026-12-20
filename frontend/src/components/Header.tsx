@@ -51,10 +51,16 @@ export function Header({ tab, onTabChange, anomalyCount, syncing, onSync }: Head
           </div>
         </div>
 
-        <nav className="order-3 flex w-full gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:pb-0">
+        <nav
+          role="tablist"
+          aria-label="Hauptnavigation"
+          className="order-3 flex w-full gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:pb-0"
+        >
           {tabs.map(([id, label, Icon]) => (
             <button
               key={id}
+              role="tab"
+              aria-selected={tab === id}
               onClick={() => onTabChange(id)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 tab === id

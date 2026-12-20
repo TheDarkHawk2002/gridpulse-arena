@@ -304,6 +304,9 @@ export function TradingDeskTab({
               </tbody>
             </table>
           </div>
+          <p className="mt-3 border-t border-slate-800/70 pt-2.5 text-[11px] text-slate-500">
+            <span className="font-semibold text-slate-400">Limitationen:</span> nur Day-Ahead (kein 15-Min-Intraday) · Price-Taker ohne Slippage · keine Anlageberatung
+          </p>
         </div>
 
         {weather && (

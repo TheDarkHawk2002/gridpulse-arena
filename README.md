@@ -53,13 +53,13 @@ Live-Überwachung von **SMARD Feed-Freshness**, **Daten-Vollständigkeit (`100 %
 
 ## Tech-Stack & Architektur
 
-- **Infrastruktur & Orchestrierung:** Docker, Docker Compose (Healthchecks, Multi-Stage-Builds), **Kubernetes-Manifeste (`k8s/`)**, GitHub Actions CI (Node 24 Actions)
-- **Observability & Data Quality:** **Prometheus `/metrics`** (HTTP, DB, ML-Best-MAE, Feed-Freshness, Drift-Ratio, Agent-Latenz) + `/api/ops/status` + `monitoring/prometheus.yml`
-- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente `UPSERT`s, `JSONB` Audit-Log, SQL-Views in `sql/001_schema.sql`)
-- **Backend, ML, Optimization & Deep Learning:** Python 3.11, FastAPI (modulare `APIRouter`: `ops`, `arena`, `trading`), Pydantic v2, SQLAlchemy 2.0, **PyTorch (`GridLoadMLP`)**, **SciPy HiGHS LP (`bess_lp.py`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
+- **Infrastruktur, Security & Orchestrierung:** Docker (Non-Root `appuser` UID 1000, Nginx Security Headers + Gzip + immutable Asset-Cache), Docker Compose (Healthchecks, Multi-Stage-Builds), **Kubernetes-Manifeste (`k8s/` inkl. Pod/Container `securityContext`)**, GitHub Actions CI (Node 24 Actions)
+- **Observability, Tracing & Data Quality:** **Prometheus `/metrics`** (HTTP, DB, ML-Best-MAE, Feed-Freshness, Drift-Ratio, Agent-Latenz), **`X-Request-ID` Correlation-Tracing** + zentraler Exception-Handler, `/api/ops/status` & `monitoring/prometheus.yml`
+- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente Bulk-`UPSERT`s, zusammengesetzte Query-Indizes, `JSONB` Audit-Log, SQL-Views in `sql/001_schema.sql`)
+- **Backend, ML, Optimization & Deep Learning:** Python 3.11, FastAPI (modulare `APIRouter`: `ops`, `arena`, `trading`, 2-MB CSV-Upload-Limit `HTTP 413`, Sync-Cooldown `HTTP 429`), Pydantic v2, SQLAlchemy 2.0, **PyTorch (`DeepResidualGridNet`)**, **SciPy HiGHS LP (`bess_lp.py`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
 - **KI-Engineering:** Read-Only Tool-Calling, Structured Outputs, Kosten-/Latenz-Tracking, automatisierte Anti-Halluzinations-Evals (`backend/tests/test_agent_evals.py`), `AGENTS.md`
-- **Frontend:** React 18, TypeScript, Vite (`manualChunks` Code-Splitting, 0 Build-Warnungen, 44,6 kB App-Chunk), Tailwind CSS, Recharts, 8 modulare Komponenten, Nginx
-- **Qualitätssicherung & Hardening:** **21 `pytest`-Tests** (inkl. Bulk-UPSERT, `BoundedLRUCache`, `X-Process-Time-Ms`, Wide-&-Deep-ResNet, HiGHS-LP-Physik, DE-Feiertage, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, konfigurierbares CORS, `ruff` Linter, TypeScript Strict Check
+- **Frontend & Barrierefreiheit:** React 18, TypeScript, Vite (`manualChunks` Code-Splitting, 0 Build-Warnungen), Tailwind CSS, Recharts, 8 modulare Komponenten, semantische `ARIA`-Tablist-Navigation, direkte 1-Zeilen-Modell-Limitationen in Prognose & Trading Desk, Nginx
+- **Qualitätssicherung & Hardening:** **22 `pytest`-Tests** (inkl. Bulk-UPSERT, `BoundedLRUCache`, `X-Request-ID`, `HTTP 413` CSV-Limit, `X-Process-Time-Ms`, Wide-&-Deep-ResNet, HiGHS-LP-Physik, DE-Feiertage, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, konfigurierbares CORS, `ruff` Linter, TypeScript Strict Check
 - **Architektur-Entscheidungen:** 7 ADRs in [`docs/decisions/`](docs/decisions/)
 
 ---
@@ -104,6 +104,8 @@ kubectl apply -f k8s/
 
 ---
 
-## Hinweis
+## Modell-Limitationen & Hinweis
 
-Alle Aktien-Analysen, BESS-Simulationen und KI-Impact-Einschätzungen dienen ausschließlich Forschungs- und Demonstrationszwecken (**keine Anlageberatung**).
+- **Lastprognose:** Keine privaten Industrie-/Werks-Fahrpläne · bisher 1 Jahr validiert (kein 2022-Energiekrise-Schock) · 88 % Conformal-Band-Coverage · März/Okt leicht schwächer.
+- **BESS Trading Desk:** Nur Day-Ahead-Stundenmarkt (kein 15-Min-Intraday / FCR) · Price-Taker ohne Slippage.
+- **Allgemein:** Alle Aktien-Analysen, BESS-Simulationen und KI-Impact-Einschätzungen dienen ausschließlich Forschungs- und Demonstrationszwecken (**keine Anlageberatung**).
