@@ -1,3 +1,5 @@
+import os
+
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import create_engine
@@ -43,6 +45,7 @@ def client(db_session):
         finally:
             pass
 
+    os.environ["TESTING"] = "1"
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as c:
         yield c

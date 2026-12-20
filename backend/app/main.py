@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import timezone
 import io
+import os
 import time
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
@@ -44,6 +45,9 @@ from app.schemas import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if os.getenv("TESTING") == "1":
+        yield
+        return
     init_db()
     # Auto-bootstrap data on first startup if DB is empty so the UI is immediately rich
     db = SessionLocal()
