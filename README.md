@@ -74,6 +74,13 @@ docker exec gridpulse-backend python -m pytest tests -v
 cd e2e && npm install && npx playwright test
 ```
 
+## Tägliche automatische Live-Evaluation (Prognose vs. Realität)
+
+Ein leichtgewichtiger Tages-Job (`backend/app/daily_tracker.py`) läuft **1× täglich** automatisch über GitHub Actions ([`.github/workflows/daily-eval.yml`](.github/workflows/daily-eval.yml)) – oder optional lokal über die Windows-Aufgabenplanung (`scripts/install_daily_task.ps1`):
+- Vergleicht die gespeicherte 24h-Prognose von gestern gegen die neu eingetroffenen echten SMARD-Werte (`410`) und die offizielle SMARD-Prognose (`411`).
+- Speichert pro Tag nur **eine kompakte Zeile** in [`data/daily_eval_log.csv`](data/daily_eval_log.csv) (~90 Bytes/Tag, < 35 KB/Jahr) und eine selbstbereinigende `data/daily_history.sqlite` (~20 KB, `VACUUM` + 60-Tage-Retention).
+- Beendet sich danach sofort wieder (**0 % Hintergrundlast**).
+
 ## Kubernetes-Manifeste anwenden (optional)
 
 ```bash

@@ -1,0 +1,2 @@
+eval_date,hours_matched,eval_mode,our_mae_gw,our_mape_pct,smard_mae_gw,smard_mape_pct,winner,avg_price_eur_mwh,avg_renewables_pct,next_24h_peak_gw
+2026-12-20,24,holdout_24h_bootstrap,0.914,1.86,0.795,1.62,SMARD,165.98,42.6,69.48

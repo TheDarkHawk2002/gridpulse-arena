@@ -1,0 +1,31 @@
+name: Daily Forecast vs Reality Tracker
+
+on:
+  schedule:
+    # Runs once daily at 07:00 UTC (08:00 CET) with 0% load on your local PC
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  daily-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install lightweight tracker dependencies
+        run: pip install httpx pandas numpy scikit-learn
+      - name: Run daily SMARD comparison & save compact log
+        working-directory: backend
+        run: python -m app.daily_tracker
+      - name: Commit updated daily_eval_log.csv
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/daily_eval_log.csv data/daily_history.sqlite
+          git diff --staged --quiet || git commit -m "chore(daily): record daily forecast vs reality evaluation"
+          git push
