@@ -14,7 +14,12 @@ export function AnomaliesTab({ anomalies }: AnomaliesTabProps) {
   return (
     <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-white">Netz-Anomalien</h2>
+        <div>
+          <h2 className="text-sm font-semibold text-white">Netz-Anomalien</h2>
+          <p className="text-[11px] text-slate-500">
+            Neueste {anomalies.length} Ereignisse · Dunkelflaute &lt;20 % Grünstrom · Preisspitze ≥ P95
+          </p>
+        </div>
         <div className="flex flex-wrap gap-1.5">
           <button
             onClick={() => setFilterType("ALL")}
@@ -63,7 +68,11 @@ export function AnomaliesTab({ anomalies }: AnomaliesTabProps) {
                     {a.severity}
                   </span>
                 </td>
-                <td className="py-2 pr-3 font-mono text-slate-200">{a.metric_value}</td>
+                <td className="py-2 pr-3 font-mono text-slate-200">
+                  {a.event_type === "Dunkelflaute"
+                    ? `${a.metric_value.toFixed(1)} %`
+                    : `${a.metric_value.toFixed(1)} €/MWh`}
+                </td>
                 <td className="py-2 text-slate-400">{a.description}</td>
               </tr>
             ))}

@@ -71,9 +71,15 @@ export function StocksTab({ stockImpact, selectedTicker, onSelectTicker, stockSe
               <tr>
                 <th className="py-2 pr-3">Aktie</th>
                 <th className="py-2 pr-3">Kurs</th>
-                <th className="py-2 pr-3">Korr.</th>
-                <th className="py-2 pr-3">T+1</th>
-                <th className="py-2 pr-3">T+3</th>
+                <th className="py-2 pr-3" title="Pearson-Korrelation zwischen täglichem EPEX-Strompreis und Tagesrendite">
+                  <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">Korr.</span>
+                </th>
+                <th className="py-2 pr-3" title="Durchschnittliche Kursreaktion 1 Handelstag nach einer Strompreis-Spitze">
+                  <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">T+1</span>
+                </th>
+                <th className="py-2 pr-3" title="Durchschnittliche Kursreaktion 3 Handelstage nach einer Strompreis-Spitze">
+                  <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">T+3</span>
+                </th>
                 <th className="py-2">Signal</th>
               </tr>
             </thead>
@@ -84,12 +90,18 @@ export function StocksTab({ stockImpact, selectedTicker, onSelectTicker, stockSe
                     {s.company_name} <span className="font-normal text-slate-500">{s.ticker}</span>
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-white">{s.latest_close.toFixed(2)} €</td>
-                  <td className="py-2.5 pr-3 font-mono text-slate-300">{s.corr_with_price ?? "–"}</td>
-                  <td className="py-2.5 pr-3 font-mono">
-                    {s.avg_return_1d_after_price_spike != null ? `${s.avg_return_1d_after_price_spike}%` : "–"}
+                  <td className="py-2.5 pr-3 font-mono text-slate-300">
+                    {s.corr_with_price != null ? s.corr_with_price.toFixed(3) : "–"}
                   </td>
                   <td className="py-2.5 pr-3 font-mono">
-                    {s.avg_return_3d_after_price_spike != null ? `${s.avg_return_3d_after_price_spike}%` : "–"}
+                    {s.avg_return_1d_after_price_spike != null
+                      ? `${s.avg_return_1d_after_price_spike >= 0 ? "+" : ""}${s.avg_return_1d_after_price_spike.toFixed(2)}%`
+                      : "–"}
+                  </td>
+                  <td className="py-2.5 pr-3 font-mono">
+                    {s.avg_return_3d_after_price_spike != null
+                      ? `${s.avg_return_3d_after_price_spike >= 0 ? "+" : ""}${s.avg_return_3d_after_price_spike.toFixed(2)}%`
+                      : "–"}
                   </td>
                   <td className="py-2.5">
                     <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">

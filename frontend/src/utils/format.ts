@@ -1,7 +1,7 @@
 export type TabId = "arena" | "trading" | "stocks" | "agent" | "anomalies" | "csv";
 
 export const PRESET_QUESTIONS = [
-  { label: "Markt & Aktien", query: "Aktuelle Strompreis-Anomalien, ML-Vergleich & Aktien-Einschaetzung" },
+  { label: "Markt & Aktien", query: "Aktuelle Strompreis-Anomalien, ML-Vergleich & Aktien-Einschätzung" },
   { label: "RWE & BASF", query: "Wie reagieren RWE & BASF historisch auf Preisspitzen?" },
   { label: "PyTorch vs. SMARD", query: "Wo gewinnt unser PyTorch-Modell gegen die SMARD-Prognose?" },
 ] as const;

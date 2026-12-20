@@ -39,9 +39,15 @@ export function OpsCsvTab({ ops, csvResult, onUploadCsv, onSampleCsv }: OpsCsvTa
           </div>
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Model-Drift</div>
-            <div className="mt-1.5 text-lg font-bold capitalize text-emerald-300">
-              {ops.drift_status} ({ops.drift_ratio}x)
+            <div
+              title="Verhältnis des letzten 72h-Fehlers zur Test-Baseline (< 1,0× = besser/stabil, > 1,25× = Drift)"
+              className="cursor-help text-[10px] font-semibold uppercase tracking-wider text-slate-400 underline decoration-dotted decoration-slate-600 underline-offset-4"
+            >
+              Model-Drift
+            </div>
+            <div className="mt-1.5 text-lg font-bold text-emerald-300">
+              <span className="capitalize">{ops.drift_status.replace("erhoeht", "erhöht")}</span>{" "}
+              <span className="font-mono text-base">({ops.drift_ratio}×)</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-400">
               72h {ops.recent_7d_mae_gw} · Base {ops.baseline_mae_gw} GW
@@ -50,8 +56,12 @@ export function OpsCsvTab({ ops, csvResult, onUploadCsv, onSampleCsv }: OpsCsvTa
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-4">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Audit-Log</div>
-            <div className="mt-1.5 text-lg font-bold text-white">{ops.audit_log.length} Läufe</div>
-            <div className="mt-1 text-[11px] text-slate-400">PostgreSQL JSONB</div>
+            <div className="mt-1.5 text-lg font-bold text-white">
+              {ops.audit_log_total ?? ops.audit_log.length} Läufe
+            </div>
+            <div className="mt-1 text-[11px] text-slate-400">
+              Letzte {ops.audit_log.length} angezeigt · JSONB
+            </div>
           </div>
         </div>
       )}
@@ -59,6 +69,9 @@ export function OpsCsvTab({ ops, csvResult, onUploadCsv, onSampleCsv }: OpsCsvTa
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
           <h2 className="text-sm font-semibold text-white">CSV-Sandbox</h2>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Testet ML-Lastprognose gegen 24h-Baseline auf eigener CSV (max. 2 MB)
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <label className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800">
               CSV hochladen

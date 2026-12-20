@@ -31,9 +31,12 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-emerald-400/[0.06]"
         />
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-          <span className="inline-flex items-center gap-1">
+          <span
+            title="Prognostizierter Spitzenverbrauch im deutschen Stromnetz in den nächsten 24 Stunden"
+            className="inline-flex cursor-help items-center gap-1"
+          >
             <Zap className="bolt-glow-emerald h-3 w-3 fill-emerald-400 text-emerald-300" />
-            24h Peak
+            24h Peak · DE-Last
           </span>
           <svg viewBox="0 0 36 12" className="h-3 w-9 text-emerald-400/70" fill="none">
             <path d="M1 6 Q 5 1, 9 6 T 17 6 T 25 6 T 33 6" stroke="currentColor" strokeWidth="1.6" />
@@ -71,7 +74,12 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-purple-400/[0.05]"
         />
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-          <span>Prognose-Fehler</span>
+          <span
+            title="Durchschnittlicher prozentualer Fehler (MAPE) auf ungesehenen Teststunden – kleiner ist besser"
+            className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4"
+          >
+            Prognose-Fehler (MAPE)
+          </span>
           <Activity className="h-3.5 w-3.5 text-purple-400" />
         </div>
         <div className="mt-1.5 flex items-baseline gap-2">
@@ -97,7 +105,12 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 fill-amber-400/[0.05] text-amber-400/[0.08]"
         />
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-amber-300/90">
-          <span>EPEX Spot</span>
+          <span
+            title="Aktueller Börsen-Strompreis Deutschland/Luxemburg (EPEX Day-Ahead)"
+            className="cursor-help underline decoration-dotted decoration-amber-500/40 underline-offset-4"
+          >
+            Strompreis (EPEX)
+          </span>
           <Zap className="bolt-glow-amber h-3.5 w-3.5 fill-amber-300 text-amber-300" />
         </div>
         <div className="mt-1.5 flex items-baseline gap-1.5">
@@ -125,7 +138,9 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           className="pointer-events-none absolute -bottom-3 -right-2 h-20 w-20 text-sky-400/[0.06]"
         />
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-sky-300 group-hover:text-emerald-300">
-          <span>BESS LP ({bess?.days_simulated ?? 20}T)</span>
+          <span title="Simulierter Netto-Gewinn eines 10-MW/20-MWh-Batteriespeichers via HiGHS Linear Program (Klick für Details)">
+            Batteriespeicher ({bess?.days_simulated ?? 77}T)
+          </span>
           <BatteryCharging className="bolt-glow-emerald h-4 w-4 text-emerald-400" />
         </div>
         <div className="mt-1.5 flex items-baseline gap-1.5">
@@ -134,8 +149,15 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-          <span>{mlBess ? `${mlBess.annualized_keur_per_mw} k€/MW/J` : "–"}</span>
-          <span className="font-mono text-sky-300">Capture {mlBess ? `${mlBess.capture_rate_pct}%` : "–"}</span>
+          <span title="Hochgerechneter Jahresertrag pro Megawatt Speicherleistung">
+            {mlBess ? `${mlBess.annualized_keur_per_mw} k€/MW/J` : "–"}
+          </span>
+          <span
+            title="Anteil am theoretisch perfekten Arbitrage-Gewinn (100 % = perfekte Zukunftskenntnis)"
+            className="font-mono text-sky-300"
+          >
+            Capture {mlBess ? `${mlBess.capture_rate_pct}%` : "–"}
+          </span>
         </div>
       </button>
     </section>

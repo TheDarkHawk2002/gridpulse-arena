@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import AgentRun, EnergyHourly, ModelPrediction
@@ -28,6 +28,7 @@ def compute_ops_status(db: Session) -> OpsStatusResponse:
             drift_ratio=1.0,
             recent_7d_mae_gw=0.0,
             baseline_mae_gw=0.0,
+            audit_log_total=0,
             audit_log=[],
         )
 
@@ -81,6 +82,7 @@ def compute_ops_status(db: Session) -> OpsStatusResponse:
         drift_ratio = 1.0
         drift_status = "stabil"
 
+    total_runs = db.execute(select(func.count(AgentRun.id))).scalar_one()
     runs = (
         db.execute(select(AgentRun).order_by(AgentRun.created_at.desc()).limit(6))
         .scalars()
@@ -110,5 +112,6 @@ def compute_ops_status(db: Session) -> OpsStatusResponse:
         drift_ratio=drift_ratio,
         recent_7d_mae_gw=round(recent_mae / 1000.0, 2),
         baseline_mae_gw=round(baseline_mae / 1000.0, 2),
+        audit_log_total=int(total_runs),
         audit_log=audit_log,
     )

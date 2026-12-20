@@ -101,7 +101,7 @@ def detect_and_store_anomalies(db: Session) -> int:
                         metric_value=round(float(renew), 2),
                         threshold_value=20.0,
                         description=(
-                            f"Dunkelflaute: nur {float(renew):.1f} % Wind/Solar bei ueberdurchschnittlicher "
+                            f"Dunkelflaute: nur {float(renew):.1f} % Wind/Solar bei überdurchschnittlicher "
                             f"Netzlast ({float(load):.0f} MWh)."
                         ),
                     )

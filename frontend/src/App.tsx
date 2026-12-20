@@ -181,7 +181,7 @@ export default function App() {
       <Header
         tab={tab}
         onTabChange={selectTab}
-        anomalyCount={anomalies.length}
+        anomalyCount={health?.anomaly_rows ?? anomalies.length}
         syncing={syncing}
         onSync={() => void handleSync()}
       />

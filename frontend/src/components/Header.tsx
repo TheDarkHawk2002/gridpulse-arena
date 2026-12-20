@@ -36,17 +36,28 @@ export function Header({ tab, onTabChange, anomalyCount, syncing, onSync }: Head
           <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400/20 via-emerald-500/20 to-sky-500/20 ring-1 ring-amber-400/35">
             <Zap className="bolt-glow-amber h-4 w-4 fill-amber-300 text-amber-300" />
           </div>
-          <div className="flex items-center gap-2">
-            <h1 className="bg-gradient-to-r from-white via-emerald-100 to-amber-200 bg-clip-text text-sm font-extrabold tracking-tight text-transparent">
-              GridPulse Arena
-            </h1>
-            <span className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 sm:inline-flex">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-              SMARD Live
-            </span>
-            <span className="hidden items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300 xl:inline-flex">
-              <Zap className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
-              50.00 Hz
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <h1 className="bg-gradient-to-r from-white via-emerald-100 to-amber-200 bg-clip-text text-sm font-extrabold tracking-tight text-transparent">
+                GridPulse Arena
+              </h1>
+              <span
+                title="Live-Daten der Bundesnetzagentur (SMARD)"
+                className="hidden items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 sm:inline-flex"
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                SMARD Live
+              </span>
+              <span
+                title="Europäische Netzfrequenz (Nennwert 50 Hz)"
+                className="hidden items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300 xl:inline-flex"
+              >
+                <Zap className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                50.00 Hz
+              </span>
+            </div>
+            <span className="hidden text-[10px] text-slate-500 sm:block">
+              DE-Stromnetz · KI-Prognose · Speicher-Trading
             </span>
           </div>
         </div>

@@ -58,6 +58,17 @@ jobs:
       - uses: actions/checkout@v5
       - name: Start full Docker Compose stack
         run: docker compose up --build -d
+      - name: Wait for backend & warm API caches
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:8000/api/health > /dev/null; then
+              break
+            fi
+            sleep 3
+          done
+          curl -fsS --max-time 60 "http://localhost:8000/api/arena/compare?hours=96" > /dev/null
+          curl -fsS --max-time 60 "http://localhost:8000/api/trading/bess" > /dev/null
+          curl -fsS --max-time 60 "http://localhost:8000/api/weather/ablation" > /dev/null
       - uses: actions/setup-node@v5
         with:
           node-version: "22"

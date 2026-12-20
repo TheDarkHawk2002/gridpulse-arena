@@ -7,8 +7,8 @@ from app.models import EnergyHourly, StockDaily
 from app.schemas import StockImpactItem, StockImpactResponse
 
 DISCLAIMER = (
-    "Keine Anlageberatung. Statistische Event-Study und KI-gestuetzte Einschaetzung "
-    "zu Forschungs- und Demonstrationszwecken. Aktienmaerkte unterliegen starkem Rauschen."
+    "Keine Anlageberatung. Statistische Event-Study und KI-gestützte Einschätzung "
+    "zu Forschungs- und Demonstrationszwecken. Aktienmärkte unterliegen starkem Rauschen."
 )
 
 

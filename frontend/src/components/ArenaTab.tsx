@@ -176,11 +176,16 @@ export function ArenaTab({
             <h3 className="text-sm font-semibold text-white">Modell-Ranking</h3>
             <div className="flex items-center gap-2">
               {arena.scorecards[0]?.dm_p_value_vs_official != null && (
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                <span
+                  title="Diebold-Mariano-Signifikanztest gegen die offizielle SMARD-Prognose (p < 0,05 = statistisch signifikant besser)"
+                  className="cursor-help rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300"
+                >
                   DM p {arena.scorecards[0].dm_p_value_vs_official < 0.001 ? "< 0.001" : `= ${arena.scorecards[0].dm_p_value_vs_official}`}
                 </span>
               )}
-              <span className="font-mono text-[11px] text-slate-500">n = {arena.scorecards[0]?.samples ?? 0}h</span>
+              <span title="Anzahl ungesehener Teststunden (chronologischer 25-%-Holdout)" className="cursor-help font-mono text-[11px] text-slate-500">
+                n = {arena.scorecards[0]?.samples ?? 0}h
+              </span>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -188,10 +193,18 @@ export function ArenaTab({
               <thead className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="py-2 pr-2">Modell</th>
-                  <th className="py-2 pr-2">MAPE</th>
-                  <th className="py-2 pr-2">MAE</th>
-                  <th className="py-2 pr-2">P95</th>
-                  <th className="py-2">R²</th>
+                  <th className="py-2 pr-2" title="Mean Absolute Percentage Error – mittlerer prozentualer Fehler (kleiner = besser)">
+                    <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">MAPE</span>
+                  </th>
+                  <th className="py-2 pr-2" title="Mean Absolute Error – mittlerer absoluter Fehler in Gigawatt">
+                    <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">MAE</span>
+                  </th>
+                  <th className="py-2 pr-2" title="95.-Perzentil des absoluten Fehlers (Ausreißer-Risiko)">
+                    <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">P95</span>
+                  </th>
+                  <th className="py-2" title="Bestimmtheitsmaß (1,0 = perfekte Abbildung der Stromlast)">
+                    <span className="cursor-help underline decoration-dotted decoration-slate-600 underline-offset-4">R²</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/50">
@@ -244,7 +257,12 @@ export function ArenaTab({
                 <span className="inline-flex items-center gap-1"><Wind className="h-3 w-3 text-sky-400" />Wind On {mix.wind_onshore_gw} GW</span>
                 <span className="inline-flex items-center gap-1"><Wind className="h-3 w-3 text-indigo-400" />Offshore {mix.wind_offshore_gw} GW</span>
                 <span className="inline-flex items-center gap-1"><Sun className="h-3 w-3 text-amber-400" />Solar {mix.solar_gw} GW</span>
-                <span className="inline-flex items-center gap-1"><Flame className="h-3 w-3 text-slate-400" />Residual {mix.conventional_gw} GW</span>
+                <span
+                  title="Residuallast = verbleibender Strombedarf ohne Wind & Solar (konventionelle Kraftwerke / Importe)"
+                  className="inline-flex cursor-help items-center gap-1"
+                >
+                  <Flame className="h-3 w-3 text-slate-400" />Restlast {mix.conventional_gw} GW
+                </span>
               </div>
             </div>
           )}

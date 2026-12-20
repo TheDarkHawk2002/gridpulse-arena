@@ -252,6 +252,7 @@ export interface OpsStatusResponse {
   drift_ratio: number;
   recent_7d_mae_gw: number;
   baseline_mae_gw: number;
+  audit_log_total?: number;
   audit_log: AuditLogItem[];
 }
 

@@ -269,4 +269,5 @@ class OpsStatusResponse(BaseModel):
     drift_ratio: float
     recent_7d_mae_gw: float
     baseline_mae_gw: float
+    audit_log_total: int = 0
     audit_log: list[AuditLogItem]

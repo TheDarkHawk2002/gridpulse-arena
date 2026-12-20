@@ -83,7 +83,10 @@ export function TradingDeskTab({
           </div>
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div
+              title="Hochgerechneter Jahresertrag pro MW Speicherleistung & Anteil am theoretischen Optimum (Capture)"
+              className="cursor-help text-[10px] font-semibold uppercase tracking-wider text-slate-400 underline decoration-dotted decoration-slate-600 underline-offset-4"
+            >
               Ertrag / Capture
             </div>
             <div className="mt-1.5 flex items-baseline gap-2">
@@ -98,12 +101,17 @@ export function TradingDeskTab({
           </div>
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Sharpe / Sortino (365T)
+            <div
+              title="Annualisierte Cashflow-Sharpe & Sortino (365T EPEX, ohne Batterie-CAPEX; Sortino >20 wegen sehr weniger Verlusttage)"
+              className="cursor-help text-[10px] font-semibold uppercase tracking-wider text-slate-400 underline decoration-dotted decoration-slate-600 underline-offset-4"
+            >
+              Cashflow-Sharpe / Sortino
             </div>
             <div className="mt-1.5 flex items-baseline gap-2">
               <span className="text-2xl font-bold text-white tabular-nums sm:text-3xl">{mlCard.sharpe_ratio}</span>
-              <span className="font-mono text-xs text-sky-300">/ {mlCard.sortino_ratio}</span>
+              <span className="font-mono text-xs text-sky-300">
+                / {mlCard.sortino_ratio >= 20 ? ">20" : mlCard.sortino_ratio}
+              </span>
             </div>
             <div className="mt-1 text-[11px] text-slate-400">
               {mlCard.cycles_used} Zyklen · Cap {bess.max_daily_cycles}/T
@@ -111,7 +119,12 @@ export function TradingDeskTab({
           </div>
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">VaR 95% / Max DD</div>
+            <div
+              title="Value at Risk (5 %-schlechtester Handelstag), Maximaler Rückgang (DD) & Conditional VaR"
+              className="cursor-help text-[10px] font-semibold uppercase tracking-wider text-slate-400 underline decoration-dotted decoration-slate-600 underline-offset-4"
+            >
+              VaR 95% / Max DD
+            </div>
             <div className="mt-1.5 text-2xl font-bold text-amber-300 tabular-nums sm:text-3xl">
               {mlCard.var_95_eur.toLocaleString("de-DE")} €
             </div>
@@ -324,24 +337,33 @@ export function TradingDeskTab({
             <div className="grid grid-cols-4 gap-2.5 text-xs">
               <div className="rounded-xl bg-slate-950 p-3">
                 <div className="text-[10px] text-slate-500">Temp</div>
-                <div className="mt-1 font-mono text-base font-bold text-white">{weather.latest_temp_c ?? "–"}°C</div>
+                <div className="mt-1 font-mono text-base font-bold text-white">{weather.latest_temp_c ?? "–"} °C</div>
               </div>
               <div className="rounded-xl bg-slate-950 p-3">
                 <div className="text-[10px] text-slate-500">Wind 100m</div>
-                <div className="mt-1 font-mono text-base font-bold text-white">{weather.latest_wind_100m_kmh ?? "–"}</div>
+                <div className="mt-1 font-mono text-base font-bold text-white">
+                  {weather.latest_wind_100m_kmh != null ? `${weather.latest_wind_100m_kmh} km/h` : "–"}
+                </div>
               </div>
               <div className="rounded-xl bg-slate-950 p-3">
                 <div className="text-[10px] text-slate-500">Solar</div>
-                <div className="mt-1 font-mono text-base font-bold text-white">{weather.latest_solar_rad_wm2 ?? "–"}</div>
+                <div className="mt-1 font-mono text-base font-bold text-white">
+                  {weather.latest_solar_rad_wm2 != null ? `${weather.latest_solar_rad_wm2} W/m²` : "–"}
+                </div>
               </div>
               <div className="rounded-xl bg-slate-950 p-3">
-                <div className="text-[10px] text-slate-500">Residual</div>
+                <div className="text-[10px] text-slate-500" title="Verbleibende Stromlast ohne Wind & Solar">
+                  Restlast
+                </div>
                 <div className="mt-1 font-mono text-base font-bold text-amber-300">{weather.latest_residual_load_gw ?? "–"} GW</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2 font-mono text-xs">
-              <span className="text-slate-400">Ohne: {weather.mae_without_weather_gw} GW</span>
-              <span className="text-emerald-400">Mit: {weather.mae_with_weather_gw} GW</span>
+            <div
+              title="Live A/B-Test (HGB, 1 Wetter-Punkt): Vergleich des Lastprognose-Fehlers (MAE) ohne vs. mit Wetterdaten"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2 font-mono text-xs"
+            >
+              <span className="text-slate-400">Lastfehler ohne Wetter: {weather.mae_without_weather_gw} GW</span>
+              <span className="text-emerald-400">mit Wetter: {weather.mae_with_weather_gw} GW</span>
               <span className="font-bold text-sky-300">
                 {weather.improvement_pct >= 0 ? `+${weather.improvement_pct}%` : `${weather.improvement_pct}%`}
               </span>

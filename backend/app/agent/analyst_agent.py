@@ -82,13 +82,13 @@ def _build_grounded_guesses(energy_summary: dict, stock_data: dict) -> list[Stoc
             elif high_price_regime:
                 direction = "leicht positiv"
             rationale = (
-                f"Erneuerbaren-Anteil lag zuletzt bei {avg_renew:.1f} %. Hohe Marktpreise staerken mittelbar "
-                f"Investitionsanreize, kurzfristig ueberwiegt jedoch Marktrauschen (T+1: {r1 if r1 is not None else 'n/a'} %)."
+                f"Erneuerbaren-Anteil lag zuletzt bei {avg_renew:.1f} %. Hohe Marktpreise stärken mittelbar "
+                f"Investitionsanreize, kurzfristig überwiegt jedoch Marktrauschen (T+1: {r1 if r1 is not None else 'n/a'} %)."
             )
         else:
             rationale = (
-                f"Netzbetreiber ({item['sector_role']}) sind staerker reguliert und weniger direkt vom Spotpreis "
-                f"abhaengig (Korrelation: {corr if corr is not None else 'n/a'}, T+1: {r1 if r1 is not None else 'n/a'} %)."
+                f"Netzbetreiber ({item['sector_role']}) sind stärker reguliert und weniger direkt vom Spotpreis "
+                f"abhängig (Korrelation: {corr if corr is not None else 'n/a'}, T+1: {r1 if r1 is not None else 'n/a'} %)."
             )
 
         guesses.append(
@@ -202,19 +202,24 @@ def run_analyst_agent(db: Session, question: str) -> AgentReport:
         top_mae = cards[0]["mae_mwh"] if cards else None
         hit_rate = stock_data.get("backtest_hit_rate_pct")
         anom_counts = anomalies.get("total_by_type", {})
+        anom_text = (
+            ", ".join(f"{cnt}× {etype}" for etype, cnt in anom_counts.items())
+            if anom_counts
+            else "keine extremen Ausreißer im Fenster"
+        )
 
         summary = (
             f"In den letzten 7 Tagen lag der durchschnittliche Day-Ahead-Strompreis bei {avg_p} EUR/MWh "
             f"(Peak: {max_p} EUR/MWh) bei {avg_r} % Erneuerbaren-Anteil. "
-            f"Im Prognose-Duell fuehrt aktuell '{winner}' (MAE: {top_mae} MWh). "
+            f"Im Prognose-Duell führt aktuell '{winner}' (MAE: {top_mae} MWh). "
             f"Bei den Energie-Aktien zeigt der Backtest ({hit_rate if hit_rate is not None else 'n/a'} % Trefferquote) "
-            f"erwartungsgemaess deutlich mehr Marktrauschen als bei der Stromlast."
+            f"erwartungsgemäß deutlich mehr Marktrauschen als bei der Stromlast."
         )
         key_findings = [
             f"Stromnetz (7 Tage): Schnitt {energy_summary.get('avg_load_mwh')} MWh Last, Peak {energy_summary.get('peak_load_mwh')} MWh, Preis-Spanne {energy_summary.get('min_price_eur_mwh')} bis {max_p} EUR/MWh.",
-            f"Anomalien in der Datenbank: {anom_counts if anom_counts else 'keine extremen Ausreisser im Fenster'}.",
+            f"Erkannte Anomalien (gesamt): {anom_text}.",
             f"ML-Arena: '{winner}' erzielt im strikt chronologischen Test-Split einen MAE von {top_mae} MWh.",
-            f"Aktien-Realitaets-Check: Ueber {stock_data.get('aligned_days', 0)} Handelstage bleibt der kurzfristige Strompreis-Einfluss auf Aktien schwach bis moderat.",
+            f"Aktien-Realitäts-Check: Über {stock_data.get('aligned_days', 0)} Handelstage bleibt der kurzfristige Strompreis-Einfluss auf Aktien schwach bis moderat.",
         ]
 
     latency_ms = max(1, int((time.perf_counter() - started) * 1000))

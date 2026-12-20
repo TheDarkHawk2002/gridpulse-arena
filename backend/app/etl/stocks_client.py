@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 TRACKED_STOCKS: list[dict[str, str]] = [
     {"ticker": "RWE.DE", "company_name": "RWE AG", "sector_role": "Stromerzeuger (Erneuerbare & Gas)"},
-    {"ticker": "EOAN.DE", "company_name": "E.ON SE", "sector_role": "Energienetze & Kundenloesungen"},
+    {"ticker": "EOAN.DE", "company_name": "E.ON SE", "sector_role": "Energienetze & Kundenlösungen"},
     {"ticker": "NDX1.DE", "company_name": "Nordex SE", "sector_role": "Windkraftanlagen-Hersteller"},
     {"ticker": "S92.DE", "company_name": "SMA Solar Technology AG", "sector_role": "Solar- & Speichertechnik"},
     {"ticker": "BAS.DE", "company_name": "BASF SE", "sector_role": "Energieintensive Chemieindustrie"},

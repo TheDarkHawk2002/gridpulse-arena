@@ -33,7 +33,7 @@ Optimiert einen **10 MW / 20 MWh LFP-Batteriespeicher** mathematisch exakt via *
 ![Strategie-Scorecards und Open-Meteo Wetter-Ablation](docs/screenshots/08b_trading_desk_scorecards.png)
 
 ### 3. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
-Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote (`37,5 %`: kurzfristig dominiert Marktrauschen, kein Finanz-Hype).
+Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote (`45,2 %` über 85 Handelstage: kurzfristig dominiert Marktrauschen, kein Finanz-Hype).
 
 ![Aktien-Impact und Backtest](docs/screenshots/02_aktien_impact.png)
 
