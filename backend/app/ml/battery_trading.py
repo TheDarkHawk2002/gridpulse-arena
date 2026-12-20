@@ -54,6 +54,7 @@ def _simulate_bess_day(
     power_mw: float,
     efficiency: float,
     fee_eur_mwh: float,
+    degradation_eur_mwh: float,
     soc_start: float,
 ) -> tuple[float, float, float]:
     """Simulate 24 hourly steps of a BESS using signal_prices for dispatch and actual_prices for settlement."""
@@ -69,10 +70,10 @@ def _simulate_bess_day(
     charge_hours = set(order[:k].tolist())
     discharge_hours = set(order[-k:].tolist())
 
-    # Only trade if expected spread exceeds round-trip efficiency loss + fees
+    # Only trade if expected spread exceeds efficiency loss + fees + LFP battery degradation cost
     avg_low = float(np.mean(signal_prices[list(charge_hours)]))
     avg_high = float(np.mean(signal_prices[list(discharge_hours)]))
-    min_profitable_spread = (abs(avg_low) * (1.0 / efficiency - 1.0)) + 2.0 * fee_eur_mwh
+    min_profitable_spread = (abs(avg_low) * (1.0 / efficiency - 1.0)) + 2.0 * fee_eur_mwh + degradation_eur_mwh
     if (avg_high - avg_low) <= min_profitable_spread:
         return 0.0, soc, 0.0
 
@@ -91,7 +92,8 @@ def _simulate_bess_day(
             grid_out = stored_out * eta
             soc -= stored_out
             discharged_mwh += grid_out
-            pnl += grid_out * (p - fee_eur_mwh)
+            # Deduct trading fee + LFP battery wear (degradation) per discharged MWh
+            pnl += grid_out * (p - fee_eur_mwh - degradation_eur_mwh)
 
     usable_cap = max(1.0, max_soc - min_soc)
     return pnl, soc, discharged_mwh / usable_cap
@@ -116,6 +118,11 @@ def _build_strategy_metrics(
     win_days = float(np.mean(arr > 0) * 100.0) if len(arr) > 0 else 0.0
     capture = (total_pnl / perfect_pnl * 100.0) if perfect_pnl > 1e-6 else 0.0
 
+    # Value at Risk (5th percentile daily P&L) and Expected Shortfall / CVaR
+    var_95 = float(np.percentile(arr, 5)) if len(arr) >= 5 else 0.0
+    tail = arr[arr <= var_95]
+    cvar_95 = float(np.mean(tail)) if len(tail) > 0 else var_95
+
     return BessStrategyScorecard(
         strategy_id=strategy_id,
         label=label,
@@ -123,6 +130,8 @@ def _build_strategy_metrics(
         capture_rate_pct=round(capture, 1),
         sharpe_ratio=round(sharpe, 2),
         max_drawdown_eur=round(max_dd, 2),
+        var_95_eur=round(var_95, 2),
+        cvar_95_eur=round(cvar_95, 2),
         win_days_pct=round(win_days, 1),
         cycles_used=round(total_cycles, 1),
     )
@@ -134,8 +143,9 @@ def run_bess_simulation(
     power_mw: float = 10.0,
     efficiency: float = 0.88,
     fee_eur_mwh: float = 2.0,
+    degradation_eur_mwh: float = 8.0,
 ) -> BessSimulationResponse:
-    """Run leak-free ML price forecast vs. Rule Bot vs. Perfect Foresight BESS arbitrage backtest."""
+    """Run expanding Walk-Forward ML price forecast vs. Rule Bot vs. Perfect Foresight BESS arbitrage."""
     raw = _load_energy_price_df(db).dropna(subset=["price_eur_mwh", "load_mwh"]).reset_index(drop=True)
     if len(raw) < 168:
         return BessSimulationResponse(
@@ -143,12 +153,22 @@ def run_bess_simulation(
             power_mw=power_mw,
             efficiency_pct=round(efficiency * 100, 1),
             fee_eur_mwh=fee_eur_mwh,
+            degradation_eur_mwh=degradation_eur_mwh,
+            walk_forward=True,
             days_simulated=0,
             scorecards=[],
             daily_pnl=[],
         )
 
-    cache_key = (len(raw), str(raw["ts_utc"].max()), capacity_mwh, power_mw, efficiency, fee_eur_mwh)
+    cache_key = (
+        len(raw),
+        str(raw["ts_utc"].max()),
+        capacity_mwh,
+        power_mw,
+        efficiency,
+        fee_eur_mwh,
+        degradation_eur_mwh,
+    )
     if cache_key in _BESS_CACHE:
         return _BESS_CACHE[cache_key]
 
@@ -171,15 +191,10 @@ def run_bess_simulation(
     feat_cols = ["p_lag24", "p_lag48", "p_lag168", "res_lag24", "hour_sin", "hour_cos", "is_wknd"]
     clean = df.dropna(subset=feat_cols).reset_index(drop=True)
 
-    # Walk-forward chronological split: train on first 55%, backtest trading on remaining 45%
+    # Expanding Walk-Forward backtest: before EACH trade day d, retrain strictly on days < d (zero look-ahead)
     days = sorted(clean["day"].unique())
     split_day_idx = max(7, int(len(days) * 0.55))
-    train_days = set(days[:split_day_idx])
     test_days = [d for d in days[split_day_idx:] if len(clean[clean["day"] == d]) >= 18]
-
-    train_df = clean[clean["day"].isin(train_days)]
-    price_model = make_pipeline(StandardScaler(), Ridge(alpha=20.0))
-    price_model.fit(train_df[feat_cols].values, train_df["price_eur_mwh"].values)
 
     soc_opt = capacity_mwh * 0.5
     soc_ml = capacity_mwh * 0.5
@@ -194,6 +209,10 @@ def run_bess_simulation(
     cum_opt = cum_ml = cum_rule = 0.0
 
     for d in test_days:
+        hist_df = clean[clean["day"] < d]
+        price_model = make_pipeline(StandardScaler(), Ridge(alpha=20.0))
+        price_model.fit(hist_df[feat_cols].values, hist_df["price_eur_mwh"].values)
+
         sub = clean[clean["day"] == d].sort_values("hour")
         actual_p = sub["price_eur_mwh"].values
         ml_p = price_model.predict(sub[feat_cols].values)
@@ -205,13 +224,13 @@ def run_bess_simulation(
         )
 
         p_opt, soc_opt, c_opt = _simulate_bess_day(
-            actual_p, actual_p, capacity_mwh, power_mw, efficiency, fee_eur_mwh, soc_opt
+            actual_p, actual_p, capacity_mwh, power_mw, efficiency, fee_eur_mwh, degradation_eur_mwh, soc_opt
         )
         p_ml, soc_ml, c_ml = _simulate_bess_day(
-            actual_p, ml_p, capacity_mwh, power_mw, efficiency, fee_eur_mwh, soc_ml
+            actual_p, ml_p, capacity_mwh, power_mw, efficiency, fee_eur_mwh, degradation_eur_mwh, soc_ml
         )
         p_rule, soc_rule, c_rule = _simulate_bess_day(
-            actual_p, rule_signal, capacity_mwh, power_mw, efficiency, fee_eur_mwh, soc_rule
+            actual_p, rule_signal, capacity_mwh, power_mw, efficiency, fee_eur_mwh, degradation_eur_mwh, soc_rule
         )
 
         pnls_opt.append(p_opt)
@@ -247,6 +266,8 @@ def run_bess_simulation(
         power_mw=power_mw,
         efficiency_pct=round(efficiency * 100.0, 1),
         fee_eur_mwh=fee_eur_mwh,
+        degradation_eur_mwh=degradation_eur_mwh,
+        walk_forward=True,
         days_simulated=len(test_days),
         scorecards=scorecards,
         daily_pnl=daily_points,

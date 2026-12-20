@@ -35,9 +35,11 @@ test.describe("GridPulse Arena End-to-End", () => {
     await expect(page.getByText(/Keine Anlageberatung/i)).toBeVisible();
   });
 
-  test("runs 1-click CSV demo and shows architecture decisions", async ({ page }) => {
+  test("runs 1-click CSV demo and shows ops status & architecture decisions", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: /CSV & Stack/i }).click();
+    await page.getByRole("button", { name: /Betrieb & CSV/i }).click();
+    await expect(page.getByText("SMARD Feed-Status")).toBeVisible();
+    await expect(page.getByText(/Model-Drift/i)).toBeVisible();
     await page.getByRole("button", { name: /1-Klick Beispiel-CSV testen/i }).click();
     await expect(page.getByText("ML Ridge MAE")).toBeVisible();
     await expect(page.getByText(/ADR-006:/i)).toBeVisible();

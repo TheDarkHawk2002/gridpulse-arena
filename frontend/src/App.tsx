@@ -33,6 +33,7 @@ import {
   type BessSimulationResponse,
   type CsvAnalysisResponse,
   type HealthResponse,
+  type OpsStatusResponse,
   type StockImpactResponse,
   type StockSeriesPoint,
   type WeatherAblationResponse,
@@ -47,10 +48,13 @@ const PRESET_QUESTIONS = [
 ];
 
 function fmtTime(iso: string) {
-  const d = new Date(iso);
-  return `${d.getDate().toString().padStart(2, "0")}.${(d.getMonth() + 1)
-    .toString()
-    .padStart(2, "0")} ${d.getHours().toString().padStart(2, "0")}:00`;
+  return new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
 }
 
 function toGw(mwh: number | null | undefined): number | null {
@@ -74,6 +78,7 @@ export default function App() {
   const [bessFee, setBessFee] = useState<number>(2);
   const [bess, setBess] = useState<BessSimulationResponse | null>(null);
   const [weather, setWeather] = useState<WeatherAblationResponse | null>(null);
+  const [ops, setOps] = useState<OpsStatusResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [agentLoading, setAgentLoading] = useState<boolean>(false);
@@ -123,7 +128,11 @@ export default function App() {
       .weatherAblation()
       .then(setWeather)
       .catch(() => setWeather(null));
-  }, [health?.energy_rows]);
+    void api
+      .opsStatus()
+      .then(setOps)
+      .catch(() => setOps(null));
+  }, [health?.energy_rows, agentReport?.generated_at]);
 
   async function handleSync() {
     setSyncing(true);
@@ -259,7 +268,7 @@ export default function App() {
               ["stocks", "Aktien-Impact", TrendingUp],
               ["agent", "KI-Agent", Bot],
               ["anomalies", `Anomalien (${anomalies.length})`, AlertTriangle],
-              ["csv", "CSV & Stack", Upload],
+              ["csv", "Betrieb & CSV", Upload],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -674,7 +683,9 @@ export default function App() {
                   <div className="mt-2 text-3xl font-bold text-amber-300">
                     -{bess.scorecards[0].max_drawdown_eur.toLocaleString("de-DE")} €
                   </div>
-                  <div className="mt-1 text-xs text-slate-400">Gebühr: {bess.fee_eur_mwh} €/MWh</div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    Gebühr: {bess.fee_eur_mwh} € · Degradation: {bess.degradation_eur_mwh} €/MWh
+                  </div>
                 </div>
               </div>
             )}
@@ -687,7 +698,7 @@ export default function App() {
                     Batteriespeicher-Arbitrage: Kumulierte P&amp;L (€)
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Echte SMARD Day-Ahead-Preise · SoC 10–90 % · ML-Bot vs. Regel-Bot vs. Perfect Foresight
+                    Expanding Walk-Forward · SoC 10–90 % · inkl. {bess.degradation_eur_mwh} €/MWh LFP-Degradation
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -781,6 +792,7 @@ export default function App() {
                       <th className="py-2 pr-2">P&amp;L (€)</th>
                       <th className="py-2 pr-2">Capture</th>
                       <th className="py-2 pr-2">Sharpe</th>
+                      <th className="py-2 pr-2">VaR 95%</th>
                       <th className="py-2">Max DD</th>
                     </tr>
                   </thead>
@@ -793,6 +805,9 @@ export default function App() {
                         </td>
                         <td className="py-2.5 pr-2 font-mono text-slate-200">{s.capture_rate_pct} %</td>
                         <td className="py-2.5 pr-2 font-mono text-slate-200">{s.sharpe_ratio}</td>
+                        <td className="py-2.5 pr-2 font-mono text-slate-300">
+                          {s.var_95_eur.toLocaleString("de-DE")} €
+                        </td>
                         <td className="py-2.5 font-mono text-amber-300">
                           -{s.max_drawdown_eur.toLocaleString("de-DE")} €
                         </td>
@@ -1115,9 +1130,48 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: CSV & STACK */}
+        {/* TAB 5: BETRIEB, DATA-QUALITY, AUDIT-LOG & CSV */}
         {tab === "csv" && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="space-y-6">
+            {ops && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">SMARD Feed-Status</div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${
+                        ops.feed_status === "healthy" ? "bg-emerald-400" : "bg-amber-400"
+                      }`}
+                    />
+                    <span className="text-lg font-bold capitalize text-white">{ops.feed_status}</span>
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">Alter: {ops.freshness_hours} Std.</div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Daten-Vollstaendigkeit</div>
+                  <div className="mt-1.5 text-lg font-bold text-white">
+                    {(100 - ops.missing_hours_pct).toFixed(1)} %
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">Luecken: {ops.missing_hours_pct} %</div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Model-Drift (72h vs. Base)</div>
+                  <div className="mt-1.5 text-lg font-bold capitalize text-emerald-300">
+                    {ops.drift_status} ({ops.drift_ratio}x)
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    72h: {ops.recent_7d_mae_gw} GW · Base: {ops.baseline_mae_gw} GW
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Signal-Audit-Log</div>
+                  <div className="mt-1.5 text-lg font-bold text-white">{ops.audit_log.length} Laeufe</div>
+                  <div className="mt-1 text-xs text-slate-400">PostgreSQL JSONB (REMIT-Style)</div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
               <h2 className="text-sm font-semibold text-white">Eigene Zeitreihen-CSV testen</h2>
               <div className="mt-4 flex flex-wrap gap-2.5">
@@ -1184,6 +1238,37 @@ export default function App() {
                 </div>
               </div>
             </div>
+          </div>
+
+            {ops && ops.audit_log.length > 0 && (
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                <h2 className="mb-3 text-sm font-semibold text-white">Letzte KI-Signal-Audit-Laeufe (PostgreSQL)</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+                      <tr>
+                        <th className="py-2 pr-3">ID</th>
+                        <th className="py-2 pr-3">Zeit (MEZ/MESZ)</th>
+                        <th className="py-2 pr-3">Modus</th>
+                        <th className="py-2 pr-3">Latenz</th>
+                        <th className="py-2">Anfrage</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {ops.audit_log.map((row) => (
+                        <tr key={row.id}>
+                          <td className="py-2 pr-3 font-mono text-slate-400">#{row.id}</td>
+                          <td className="py-2 pr-3 font-mono text-slate-300">{fmtTime(row.created_at)}</td>
+                          <td className="py-2 pr-3 font-mono text-emerald-300">{row.mode}</td>
+                          <td className="py-2 pr-3 font-mono text-slate-300">{row.latency_ms} ms</td>
+                          <td className="py-2 text-slate-400">{row.question_preview}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>

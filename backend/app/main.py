@@ -19,17 +19,20 @@ from app.etl.pipeline import run_full_etl
 from app.metrics import (
     AGENT_LATENCY_MS,
     AGENT_RUNS_TOTAL,
+    DATA_FRESHNESS_HOURS,
     DB_ENERGY_ROWS,
     DB_STOCK_ROWS,
     HTTP_REQUEST_LATENCY_SECONDS,
     HTTP_REQUESTS_TOTAL,
     ML_BEST_MAE_MWH,
+    MODEL_DRIFT_RATIO,
 )
 from app.ml.anomalies import detect_and_store_anomalies
 from app.ml.battery_trading import compute_weather_ablation, run_bess_simulation
 from app.ml.forecasting import compute_scorecards_from_db, forecast_next_24h, train_and_evaluate_models
 from app.ml.stock_impact import compute_stock_event_study
 from app.models import AnomalyEvent, EnergyHourly, ModelPrediction, StockDaily
+from app.ops import compute_ops_status
 from app.schemas import (
     AgentReport,
     AgentRequest,
@@ -39,6 +42,7 @@ from app.schemas import (
     CsvAnalysisResponse,
     EnergyPoint,
     HealthResponse,
+    OpsStatusResponse,
     StockImpactResponse,
     StockSeriesPoint,
     SyncResponse,
@@ -120,7 +124,15 @@ def prometheus_metrics(db: Session = Depends(get_db)) -> Response:
     cards = compute_scorecards_from_db(db)
     if cards:
         ML_BEST_MAE_MWH.set(cards[0].mae_mwh)
+    ops = compute_ops_status(db)
+    DATA_FRESHNESS_HOURS.set(ops.freshness_hours)
+    MODEL_DRIFT_RATIO.set(ops.drift_ratio)
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/api/ops/status", response_model=OpsStatusResponse, tags=["Observability"])
+def ops_status(db: Session = Depends(get_db)) -> OpsStatusResponse:
+    return compute_ops_status(db)
 
 
 @app.get("/api/health", response_model=HealthResponse, tags=["System"])

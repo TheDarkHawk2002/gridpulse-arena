@@ -171,6 +171,8 @@ class BessStrategyScorecard(BaseModel):
     capture_rate_pct: float
     sharpe_ratio: float
     max_drawdown_eur: float
+    var_95_eur: float = 0.0
+    cvar_95_eur: float = 0.0
     win_days_pct: float
     cycles_used: float
 
@@ -188,6 +190,8 @@ class BessSimulationResponse(BaseModel):
     power_mw: float
     efficiency_pct: float
     fee_eur_mwh: float
+    degradation_eur_mwh: float = 8.0
+    walk_forward: bool = True
     days_simulated: int
     scorecards: list[BessStrategyScorecard]
     daily_pnl: list[BessDailyPnlPoint]
@@ -203,3 +207,24 @@ class WeatherAblationResponse(BaseModel):
     mae_with_weather_gw: float
     improvement_pct: float
     samples: int
+
+
+class AuditLogItem(BaseModel):
+    id: int
+    created_at: datetime
+    mode: str
+    latency_ms: int
+    estimated_cost_usd: float
+    question_preview: str
+
+
+class OpsStatusResponse(BaseModel):
+    feed_status: str
+    freshness_hours: float
+    missing_hours_pct: float
+    total_energy_hours: int
+    drift_status: str
+    drift_ratio: float
+    recent_7d_mae_gw: float
+    baseline_mae_gw: float
+    audit_log: list[AuditLogItem]

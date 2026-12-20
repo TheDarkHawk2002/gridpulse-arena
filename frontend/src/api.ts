@@ -154,6 +154,8 @@ export interface BessStrategyScorecard {
   capture_rate_pct: number;
   sharpe_ratio: number;
   max_drawdown_eur: number;
+  var_95_eur: number;
+  cvar_95_eur: number;
   win_days_pct: number;
   cycles_used: number;
 }
@@ -171,6 +173,8 @@ export interface BessSimulationResponse {
   power_mw: number;
   efficiency_pct: number;
   fee_eur_mwh: number;
+  degradation_eur_mwh: number;
+  walk_forward: boolean;
   days_simulated: number;
   scorecards: BessStrategyScorecard[];
   daily_pnl: BessDailyPnlPoint[];
@@ -186,6 +190,27 @@ export interface WeatherAblationResponse {
   mae_with_weather_gw: number;
   improvement_pct: number;
   samples: number;
+}
+
+export interface AuditLogItem {
+  id: number;
+  created_at: string;
+  mode: string;
+  latency_ms: number;
+  estimated_cost_usd: number;
+  question_preview: string;
+}
+
+export interface OpsStatusResponse {
+  feed_status: string;
+  freshness_hours: number;
+  missing_hours_pct: number;
+  total_energy_hours: number;
+  drift_status: string;
+  drift_ratio: number;
+  recent_7d_mae_gw: number;
+  baseline_mae_gw: number;
+  audit_log: AuditLogItem[];
 }
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -211,6 +236,7 @@ export const api = {
       `/api/trading/bess?capacity_mwh=${capacityMwh}&power_mw=${Math.round(capacityMwh / 2)}&fee_eur_mwh=${feeEurMwh}`
     ),
   weatherAblation: () => fetchJson<WeatherAblationResponse>("/api/weather/ablation"),
+  opsStatus: () => fetchJson<OpsStatusResponse>("/api/ops/status"),
   runAgent: (question: string) =>
     fetchJson<AgentReport>("/api/agent/analyze", {
       method: "POST",

@@ -27,3 +27,5 @@ AGENT_LATENCY_MS = Histogram(
 DB_ENERGY_ROWS = Gauge("gridpulse_db_energy_rows", "Current hourly energy rows in PostgreSQL")
 DB_STOCK_ROWS = Gauge("gridpulse_db_stock_rows", "Current daily stock rows in PostgreSQL")
 ML_BEST_MAE_MWH = Gauge("gridpulse_ml_best_mae_mwh", "Best chronological test-set MAE in MWh")
+DATA_FRESHNESS_HOURS = Gauge("gridpulse_data_freshness_hours", "Hours since latest SMARD energy timestamp")
+MODEL_DRIFT_RATIO = Gauge("gridpulse_model_drift_ratio", "Recent 72h MAE divided by baseline MAE")
