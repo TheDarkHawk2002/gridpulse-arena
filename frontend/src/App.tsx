@@ -166,6 +166,14 @@ export default function App() {
 
           <div className="flex items-center gap-3">
             <a
+              href={`${api.baseUrl}/metrics`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700"
+            >
+              Prometheus /metrics
+            </a>
+            <a
               href={`${api.baseUrl}/docs`}
               target="_blank"
               rel="noreferrer"
@@ -339,6 +347,14 @@ export default function App() {
                       name="Eigenes ML (HistGradientBoosting)"
                       stroke="#10b981"
                       strokeWidth={2.2}
+                      dot={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="ml_pytorch_mwh"
+                      name="Eigenes PyTorch-Netz (GridLoadMLP)"
+                      stroke="#c084fc"
+                      strokeWidth={2.0}
                       dot={false}
                     />
                     <Line
@@ -813,6 +829,9 @@ export default function App() {
                 </li>
                 <li>
                   <strong className="text-white">ADR-005 Ehrlicher Aktien-Backtest:</strong> Klare Trennung zwischen gut vorhersagbarer Stromlast und stark verrauschten Aktienkursen.
+                </li>
+                <li>
+                  <strong className="text-white">ADR-006 PyTorch, Prometheus, K8s &amp; Playwright:</strong> Neuronales Netz im Benchmark, Live-<code>/metrics</code>-Scrape, Kubernetes-Manifeste &amp; automatische Browser-E2E-Tests.
                 </li>
               </ul>
             </div>

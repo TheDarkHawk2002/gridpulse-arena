@@ -10,6 +10,7 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.ml.pytorch_model import train_and_predict_pytorch
 from app.models import EnergyHourly, ModelPrediction
 from app.schemas import ModelScorecard
 
@@ -98,12 +99,14 @@ def train_and_evaluate_models(db: Session) -> dict:
     ridge.fit(x_train, y_train)
     test_df["ml_ridge"] = ridge.predict(x_test)
 
+    test_df["ml_pytorch_mlp"] = train_and_predict_pytorch(x_train, y_train, x_test)
+
     test_df["naive_24h"] = test_df["lag_24h"]
 
     # Persist fresh test-window predictions into model_predictions
     db.execute(delete(ModelPrediction))
     written = 0
-    for model_name in ["ml_hgb", "ml_ridge", "naive_24h"]:
+    for model_name in ["ml_hgb", "ml_pytorch_mlp", "ml_ridge", "naive_24h"]:
         for rec in test_df[["ts_utc", "load_mwh", model_name]].to_dict(orient="records"):
             ts = rec["ts_utc"]
             if isinstance(ts, pd.Timestamp):
@@ -183,11 +186,12 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
 
     labels = {
         "ml_hgb": "Eigenes ML-Modell (HistGradientBoosting)",
+        "ml_pytorch_mlp": "Eigenes PyTorch-Netz (GridLoadMLP)",
         "ml_ridge": "Eigenes Linear-Modell (Ridge Regression)",
         "naive_24h": "Naive 24h-Baseline (Gestern = Heute)",
     }
 
-    for model_name in ["ml_hgb", "ml_ridge", "naive_24h"]:
+    for model_name in ["ml_hgb", "ml_pytorch_mlp", "ml_ridge", "naive_24h"]:
         sub = pred_df[pred_df["model_name"] == model_name].dropna(subset=["actual", "predicted"])
         if sub.empty:
             continue

@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gridpulse-backend
+  namespace: gridpulse
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gridpulse-backend
+  template:
+    metadata:
+      labels:
+        app: gridpulse-backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "8000"
+    spec:
+      containers:
+        - name: backend
+          image: gridpulse-arena-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DATABASE_URL
+              value: postgresql+psycopg://gridpulse:gridpulse_dev@gridpulse-db:5432/gridpulse
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gridpulse-backend
+  namespace: gridpulse
+spec:
+  selector:
+    app: gridpulse-backend
+  ports:
+    - port: 8000
+      targetPort: 8000

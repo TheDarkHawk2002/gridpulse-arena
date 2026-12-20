@@ -28,6 +28,7 @@ class EnergyPoint(BaseModel):
     load_mwh: float | None
     official_forecast_mwh: float | None
     ml_hgb_mwh: float | None = None
+    ml_pytorch_mwh: float | None = None
     ml_ridge_mwh: float | None = None
     solar_mwh: float | None
     wind_onshore_mwh: float | None

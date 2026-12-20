@@ -6,9 +6,12 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
-# Node / Frontend
+# Node / Frontend / E2E
 frontend/node_modules/
 frontend/dist/
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
 
 # Environment & Local Data
 .env

@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: gridpulse
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gridpulse-db
+  namespace: gridpulse
+spec:
+  serviceName: gridpulse-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gridpulse-db
+  template:
+    metadata:
+      labels:
+        app: gridpulse-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: gridpulse
+            - name: POSTGRES_PASSWORD
+              value: gridpulse_dev
+            - name: POSTGRES_DB
+              value: gridpulse
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "gridpulse", "-d", "gridpulse"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: postgres-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gridpulse-db
+  namespace: gridpulse
+spec:
+  selector:
+    app: gridpulse-db
+  ports:
+    - port: 5432
+      targetPort: 5432

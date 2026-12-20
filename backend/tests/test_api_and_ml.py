@@ -24,10 +24,21 @@ def test_arena_compare_returns_scorecards_and_points(client):
     assert r.status_code == 200
     body = r.json()
     assert len(body["points"]) == 72
-    assert len(body["scorecards"]) >= 3
+    assert len(body["scorecards"]) >= 4
+    model_names = {c["model_name"] for c in body["scorecards"]}
+    assert "ml_pytorch_mlp" in model_names
+    assert "ml_hgb" in model_names
     # Scorecards must be sorted ascending by MAE
     maes = [c["mae_mwh"] for c in body["scorecards"]]
     assert maes == sorted(maes)
+
+
+def test_prometheus_metrics_endpoint(client):
+    r = client.get("/metrics")
+    assert r.status_code == 200
+    text = r.text
+    assert "gridpulse_db_energy_rows" in text
+    assert "gridpulse_ml_best_mae_mwh" in text
 
 
 def test_anomalies_detected(client):

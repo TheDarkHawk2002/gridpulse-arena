@@ -3,10 +3,11 @@ from datetime import timezone
 import io
 import time
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 import numpy as np
 import pandas as pd
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sklearn.linear_model import Ridge
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,6 +15,15 @@ from sqlalchemy.orm import Session
 from app.agent.analyst_agent import run_analyst_agent
 from app.db import SessionLocal, get_db, init_db
 from app.etl.pipeline import run_full_etl
+from app.metrics import (
+    AGENT_LATENCY_MS,
+    AGENT_RUNS_TOTAL,
+    DB_ENERGY_ROWS,
+    DB_STOCK_ROWS,
+    HTTP_REQUEST_LATENCY_SECONDS,
+    HTTP_REQUESTS_TOTAL,
+    ML_BEST_MAE_MWH,
+)
 from app.ml.anomalies import detect_and_store_anomalies
 from app.ml.forecasting import compute_scorecards_from_db, train_and_evaluate_models
 from app.ml.stock_impact import compute_stock_event_study
@@ -43,6 +53,18 @@ async def lifespan(_app: FastAPI):
             run_full_etl(db, allow_fallback=True)
             detect_and_store_anomalies(db)
             train_and_evaluate_models(db)
+        else:
+            # Ensure newly added models (e.g. PyTorch GridLoadMLP) are trained on existing data
+            has_pytorch = (
+                db.execute(
+                    select(func.count(ModelPrediction.model_name)).where(
+                        ModelPrediction.model_name == "ml_pytorch_mlp"
+                    )
+                ).scalar_one()
+                > 0
+            )
+            if not has_pytorch:
+                train_and_evaluate_models(db)
     finally:
         db.close()
     yield
@@ -65,6 +87,31 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def prometheus_metrics_middleware(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed = time.perf_counter() - start
+    path = request.url.path
+    if path != "/metrics":
+        HTTP_REQUESTS_TOTAL.labels(
+            method=request.method, path=path, status=str(response.status_code)
+        ).inc()
+        HTTP_REQUEST_LATENCY_SECONDS.labels(path=path).observe(elapsed)
+    return response
+
+
+@app.get("/metrics", tags=["Observability"], include_in_schema=True)
+def prometheus_metrics(db: Session = Depends(get_db)) -> Response:
+    """Expose live Prometheus metrics for scraping (HTTP, DB gauges, ML MAE, AI Agent)."""
+    DB_ENERGY_ROWS.set(db.execute(select(func.count(EnergyHourly.ts_utc))).scalar_one())
+    DB_STOCK_ROWS.set(db.execute(select(func.count(StockDaily.ticker))).scalar_one())
+    cards = compute_scorecards_from_db(db)
+    if cards:
+        ML_BEST_MAE_MWH.set(cards[0].mae_mwh)
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/api/health", response_model=HealthResponse, tags=["System"])
@@ -123,6 +170,7 @@ def arena_compare(
                 load_mwh=e.load_mwh,
                 official_forecast_mwh=e.official_forecast_mwh,
                 ml_hgb_mwh=pred_lookup.get((key_ts, "ml_hgb")),
+                ml_pytorch_mwh=pred_lookup.get((key_ts, "ml_pytorch_mlp")),
                 ml_ridge_mwh=pred_lookup.get((key_ts, "ml_ridge")),
                 solar_mwh=e.solar_mwh,
                 wind_onshore_mwh=e.wind_onshore_mwh,
@@ -224,7 +272,10 @@ def stocks_series(
 
 @app.post("/api/agent/analyze", response_model=AgentReport, tags=["KI-Agent"])
 def agent_analyze(req: AgentRequest, db: Session = Depends(get_db)) -> AgentReport:
-    return run_analyst_agent(db, req.question)
+    report = run_analyst_agent(db, req.question)
+    AGENT_RUNS_TOTAL.labels(mode=report.mode).inc()
+    AGENT_LATENCY_MS.observe(report.latency_ms)
+    return report
 
 
 @app.post("/api/csv/analyze", response_model=CsvAnalysisResponse, tags=["CSV-Demo"])

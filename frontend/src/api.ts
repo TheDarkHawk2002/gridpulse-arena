@@ -14,6 +14,7 @@ export interface EnergyPoint {
   load_mwh: number | null;
   official_forecast_mwh: number | null;
   ml_hgb_mwh: number | null;
+  ml_pytorch_mwh: number | null;
   ml_ridge_mwh: number | null;
   solar_mwh: number | null;
   wind_onshore_mwh: number | null;

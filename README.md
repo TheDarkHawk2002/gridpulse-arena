@@ -8,10 +8,11 @@ Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte C
 
 ## Was die Anwendung zeigt
 
-### 1. Prognose-Arena: Offizielle SMARD-Prognose vs. Eigene ML-Modelle
-Chronologischer 75/25-Split ohne Data Leakage (streng kausale Lag-, Rolling- & Kalender-Features): `HistGradientBoostingRegressor` und `Ridge Regression` treten auf identischen ungesehenen Teststunden gegen die offizielle SMARD-Verbrauchsprognose und eine naive 24h-Baseline an.
+### 1. Prognose-Arena: Offizielle SMARD-Prognose vs. PyTorch & scikit-learn
+Chronologischer 75/25-Split ohne Data Leakage (streng kausale Lag-, Rolling- & Kalender-Features): Ein eigenes **PyTorch-Netz (`GridLoadMLP`)**, **`HistGradientBoostingRegressor`** und **`Ridge Regression`** treten auf identischen ungesehenen Teststunden gegen die offizielle SMARD-Verbrauchsprognose und eine naive 24h-Baseline an.
 
-![Prognose-Arena](docs/screenshots/01_prognose_arena.png)
+![Prognose-Arena Top KPI](docs/screenshots/01b_prognose_arena_header.png)
+![Prognose-Arena Scorecards und Charts](docs/screenshots/01_prognose_arena.png)
 
 ### 2. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
 Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote statt Finanz-Hype.
@@ -24,24 +25,26 @@ Der KI-Agent rät keine Zahlen, sondern führt vier geprüfte Read-Only-Tools au
 ![KI-Agent Bericht](docs/screenshots/03a_ki_agent_report.png)
 ![KI-Agent Guesses und Tool-Trace](docs/screenshots/03b_ki_agent_guesses_trace.png)
 
-### 4. Anomalie-Explorer, CSV-Live-Test & OpenAPI/Swagger
-Automatische Erkennung von **Preisspitzen**, **Dunkelflauten** und **Negativpreisen**, ein 1-Klick-CSV-Upload zum Testen eigener Zeitreihen sowie eine vollständig typisierte Swagger-Dokumentation unter `/docs`.
+### 4. Anomalie-Explorer, CSV-Live-Test, Swagger API & Prometheus `/metrics`
+Automatische Erkennung von **Preisspitzen**, **Dunkelflauten** und **Negativpreisen**, ein 1-Klick-CSV-Upload zum Testen eigener Zeitreihen, OpenAPI/Swagger unter `/docs` sowie Live-Observability-Metriken im Prometheus-Format unter `/metrics`.
 
 ![Anomalie-Explorer](docs/screenshots/04_anomalie_explorer.png)
 ![CSV-Demo und Architektur](docs/screenshots/05_csv_demo_architektur.png)
 ![FastAPI Swagger UI](docs/screenshots/06_fastapi_swagger.png)
+![Prometheus Metrics](docs/screenshots/07_prometheus_metrics.png)
 
 ---
 
 ## Tech-Stack & Architektur
 
-- **Infrastruktur:** Docker, Docker Compose (Healthchecks, Multi-Stage-Builds), GitHub Actions CI
-- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente `UPSERT`s, SQL-Views in `sql/001_schema.sql`)
-- **Backend & ML:** Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0, `pandas`, `NumPy`, `scikit-learn`, `httpx`, `yfinance`
+- **Infrastruktur & Orchestrierung:** Docker, Docker Compose (Healthchecks, Multi-Stage-Builds), **Kubernetes-Manifeste (`k8s/`)**, GitHub Actions CI
+- **Observability:** **Prometheus `/metrics`** (HTTP-Zähler/Latenzen, DB-Gauges, ML-Best-MAE, AI-Agent-Latenz) + `monitoring/prometheus.yml`
+- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente `UPSERT`s, `JSONB`, SQL-Views in `sql/001_schema.sql`)
+- **Backend, ML & Deep Learning:** Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0, **PyTorch (`GridLoadMLP`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
 - **KI-Engineering:** Read-Only Tool-Calling, Structured Outputs, Kosten-/Latenz-Tracking, automatisierte Anti-Halluzinations-Evals (`backend/tests/test_agent_evals.py`), `AGENTS.md`
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, Nginx
-- **Qualitätssicherung:** `pytest` (Unit-, API-, ETL-, CSV- & AI-Eval-Tests), `ruff` Linter, TypeScript Strict Check
-- **Architektur-Entscheidungen:** 5 kurze ADRs in [`docs/decisions/`](docs/decisions/)
+- **Qualitätssicherung:** `pytest` (8 Tests inkl. PyTorch, `/metrics` & AI-Evals), **Playwright E2E-Browser-Tests (`e2e/`)**, `ruff` Linter, TypeScript Strict Check
+- **Architektur-Entscheidungen:** 6 kurze ADRs in [`docs/decisions/`](docs/decisions/)
 
 ---
 
@@ -61,11 +64,18 @@ Danach im Browser öffnen:
 
 ---
 
-## Tests, KI-Evals & Linting ausführen
+## Tests, KI-Evals, E2E & Linting ausführen
 
 ```bash
 docker exec gridpulse-backend ruff check app tests
 docker exec gridpulse-backend python -m pytest tests -v
+cd e2e && npm install && npx playwright test
+```
+
+## Kubernetes-Manifeste anwenden (optional)
+
+```bash
+kubectl apply -f k8s/
 ```
 
 ---
