@@ -11,12 +11,21 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.etl.weather_client import fetch_germany_4region_weather_forecast
 from app.ml.holidays import is_german_holiday
 from app.ml.pytorch_model import PyTorchResidualForecaster
 from app.models import EnergyHourly, ModelPrediction
 from app.schemas import FutureForecastPoint, KeyPredictions, ModelScorecard
 
 BERLIN_TZ = ZoneInfo("Europe/Berlin")
+
+WEATHER_FORECAST_COLS = [
+    "fc_temp_c",
+    "fc_hdd",
+    "fc_wind_100m",
+    "fc_solar_rad",
+    "fc_cloud_pct",
+]
 
 FEATURE_COLS = [
     "hour_sin",
@@ -39,6 +48,7 @@ FEATURE_COLS = [
     "trend_24h_vs_48h",
     "lag_renew_24h",
     "lag_price_24h",
+    *WEATHER_FORECAST_COLS,
 ]
 
 
@@ -50,10 +60,14 @@ def _seasonal_baseline(df: pd.DataFrame) -> np.ndarray:
     return (0.55 * df["lag_168h"].values + 0.45 * df["lag_24h"].values).astype(float)
 
 
-def build_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Build 20 strictly causal (leak-free) lag, trend, and German calendar features for hourly load."""
+def build_time_series_features(
+    df: pd.DataFrame,
+    weather_fc_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Build 25 strictly causal (leak-free) lag, German calendar & 4-region weather forecast features."""
     data = df.sort_values("ts_utc").copy()
     ts = pd.to_datetime(data["ts_utc"], utc=True)
+    data["ts_utc"] = ts
 
     hour = ts.dt.hour
     dow = ts.dt.dayofweek
@@ -81,6 +95,18 @@ def build_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
     data["trend_24h_vs_48h"] = data["lag_24h"] - data["lag_48h"]
     data["lag_renew_24h"] = data["renewable_share_pct"].astype(float).shift(24).fillna(40.0)
     data["lag_price_24h"] = data["price_eur_mwh"].astype(float).shift(24).fillna(85.0)
+
+    # Join archived 4-region Day-Ahead weather forecasts (strictly pre-delivery forecasts, zero leakage)
+    if weather_fc_df is None:
+        weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=65, forecast_days=2, allow_fallback=True)
+    w_df = weather_fc_df.copy()
+    w_df["ts_utc"] = pd.to_datetime(w_df["ts_utc"], utc=True)
+    data = pd.merge_asof(
+        data.sort_values("ts_utc"),
+        w_df[["ts_utc", *WEATHER_FORECAST_COLS]].sort_values("ts_utc"),
+        on="ts_utc",
+        direction="nearest",
+    )
 
     return data.dropna(subset=["load_mwh"] + FEATURE_COLS).reset_index(drop=True)
 
@@ -116,12 +142,13 @@ def _load_energy_df(db: Session) -> pd.DataFrame:
 
 
 def train_and_evaluate_models(db: Session) -> dict:
-    """Chronological 75/25 split comparing SMARD official vs. Wide & Deep ResNet, Ensemble, HGB & Ridge."""
+    """Chronological 75/25 split comparing SMARD official vs. Wide & Deep ResNet (with 4-region weather), HGB & Ridge."""
     raw_df = _load_energy_df(db)
     if len(raw_df) < 96:
         return {"predictions_written": 0, "scorecards": []}
 
-    feat_df = build_time_series_features(raw_df)
+    weather_fc_df, weather_src = fetch_germany_4region_weather_forecast(past_days=65, forecast_days=2, allow_fallback=True)
+    feat_df = build_time_series_features(raw_df, weather_fc_df=weather_fc_df)
     if len(feat_df) < 48:
         return {"predictions_written": 0, "scorecards": []}
 
@@ -196,13 +223,14 @@ def train_and_evaluate_models(db: Session) -> dict:
     return {
         "predictions_written": written,
         "scorecards": scorecards,
+        "weather_forecast_source": weather_src,
         "pytorch_device": pt.device_label,
         "pytorch_train_ms": pt.train_duration_ms,
     }
 
 
 def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredictions | None]:
-    """Train Ensemble (Wide & Deep ResNet + HGB) on full history and forecast +24h with 90% confidence band."""
+    """Train Ensemble (Wide & Deep ResNet + HGB) with 4-region weather forecasts and predict +24h."""
     raw_df = _load_energy_df(db)
     if len(raw_df) < 168:
         return [], None
@@ -211,7 +239,8 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     if cache_key in _FORECAST_CACHE:
         return _FORECAST_CACHE[cache_key]
 
-    feat_df = build_time_series_features(raw_df)
+    weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=65, forecast_days=2, allow_fallback=True)
+    feat_df = build_time_series_features(raw_df, weather_fc_df=weather_fc_df)
     if len(feat_df) < 48:
         return [], None
 
@@ -258,6 +287,10 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     renew_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["renewable_share_pct"].fillna(40.0)))
     price_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["price_eur_mwh"].fillna(85.0)))
 
+    # Lookup map for upcoming +24h live 4-region weather forecast
+    w_fc_idx = weather_fc_df.set_index(pd.to_datetime(weather_fc_df["ts_utc"], utc=True))
+    w_fallback = weather_fc_df.iloc[-1]
+
     recent_loads = hist["load_mwh"].astype(float).tail(48).values
     rolling_mean = float(np.mean(recent_loads[-24:]))
     rolling_std = float(np.std(recent_loads[-24:]))
@@ -269,6 +302,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
 
     for h in range(1, 25):
         fts = last_ts + timedelta(hours=h)
+        fts_pd = pd.Timestamp(fts)
         t24 = pd.Timestamp(fts - timedelta(hours=24))
         t48 = pd.Timestamp(fts - timedelta(hours=48))
         t72 = pd.Timestamp(fts - timedelta(hours=72))
@@ -280,6 +314,10 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
         l168 = float(load_by_ts.get(t168, l24))
         r24 = float(renew_by_ts.get(t24, 40.0))
         p24 = float(price_by_ts.get(t24, 85.0))
+
+        w_row = w_fc_idx.loc[fts_pd] if fts_pd in w_fc_idx.index else w_fallback
+        if isinstance(w_row, pd.DataFrame):
+            w_row = w_row.iloc[-1]
 
         hour = fts.hour
         dow = fts.weekday()
@@ -307,6 +345,11 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
                 l24 - l48,
                 r24,
                 p24,
+                float(w_row["fc_temp_c"]),
+                float(w_row["fc_hdd"]),
+                float(w_row["fc_wind_100m"]),
+                float(w_row["fc_solar_rad"]),
+                float(w_row["fc_cloud_pct"]),
             ]
         )
         future_bases.append(0.55 * l168 + 0.45 * l24)
@@ -416,7 +459,7 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
 
     labels = {
         "ml_ensemble": "Ensemble (PyTorch + GradientBoosting)",
-        "ml_pytorch_mlp": "PyTorch Residual-Netz (Wide & Deep ResNet)",
+        "ml_pytorch_mlp": "PyTorch Wide & Deep ResNet (4-Reg Wetter)",
         "ml_hgb": "HistGradientBoosting (MAE-optimiert)",
         "ml_ridge": "Ridge Regression (Linear-Baseline)",
         "naive_24h": "Naive 24h-Baseline",
