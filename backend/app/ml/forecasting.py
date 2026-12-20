@@ -16,6 +16,8 @@ from app.ml.pytorch_model import PyTorchResidualForecaster
 from app.models import EnergyHourly, ModelPrediction
 from app.schemas import FutureForecastPoint, KeyPredictions, ModelScorecard
 
+BERLIN_TZ = ZoneInfo("Europe/Berlin")
+
 FEATURE_COLS = [
     "hour_sin",
     "hour_cos",
@@ -49,7 +51,7 @@ def _seasonal_baseline(df: pd.DataFrame) -> np.ndarray:
 
 
 def build_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Build strictly causal (leak-free) lag, trend, and calendar features for hourly load."""
+    """Build 20 strictly causal (leak-free) lag, trend, and German calendar features for hourly load."""
     data = df.sort_values("ts_utc").copy()
     ts = pd.to_datetime(data["ts_utc"], utc=True)
 
@@ -114,7 +116,7 @@ def _load_energy_df(db: Session) -> pd.DataFrame:
 
 
 def train_and_evaluate_models(db: Session) -> dict:
-    """Chronological 75/25 split comparing SMARD official vs. Ensemble, PyTorch Residual MLP, HGB & Ridge."""
+    """Chronological 75/25 split comparing SMARD official vs. Wide & Deep ResNet, Ensemble, HGB & Ridge."""
     raw_df = _load_energy_df(db)
     if len(raw_df) < 96:
         return {"predictions_written": 0, "scorecards": []}
@@ -147,10 +149,18 @@ def train_and_evaluate_models(db: Session) -> dict:
     hgb.fit(x_train, y_train - base_train)
     test_df["ml_hgb"] = base_test + hgb.predict(x_test)
 
-    pt = PyTorchResidualForecaster(epochs=120, lr=0.008).fit(x_train, y_train, base_train)
+    pt = PyTorchResidualForecaster(
+        epochs=160,
+        lr=0.006,
+        d_model=96,
+        num_blocks=2,
+        dropout=0.12,
+        n_seeds=5,
+        weight_decay=2e-3,
+    ).fit(x_train, y_train, base_train)
     test_df["ml_pytorch_mlp"] = pt.predict(x_test, base_test)
 
-    test_df["ml_ensemble"] = 0.65 * test_df["ml_pytorch_mlp"] + 0.35 * test_df["ml_hgb"]
+    test_df["ml_ensemble"] = 0.75 * test_df["ml_pytorch_mlp"] + 0.25 * test_df["ml_hgb"]
 
     ridge = make_pipeline(StandardScaler(), Ridge(alpha=15.0))
     ridge.fit(x_train, y_train - base_train)
@@ -183,11 +193,16 @@ def train_and_evaluate_models(db: Session) -> dict:
     _FORECAST_CACHE.clear()
 
     scorecards = compute_scorecards_from_db(db)
-    return {"predictions_written": written, "scorecards": scorecards}
+    return {
+        "predictions_written": written,
+        "scorecards": scorecards,
+        "pytorch_device": pt.device_label,
+        "pytorch_train_ms": pt.train_duration_ms,
+    }
 
 
 def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredictions | None]:
-    """Train ensemble on all available history and forecast the next 24 hours with a 90% confidence band."""
+    """Train Ensemble (Wide & Deep ResNet + HGB) on full history and forecast +24h with 90% confidence band."""
     raw_df = _load_energy_df(db)
     if len(raw_df) < 168:
         return [], None
@@ -204,9 +219,8 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     y_all = feat_df["load_mwh"].values
     base_all = _seasonal_baseline(feat_df)
 
-    # Empirical residual std from stored ensemble/HGB test predictions for honest 90% band
     ens_preds = (
-        db.execute(select(ModelPrediction).where(ModelPrediction.model_name == "ml_ensemble"))
+        db.execute(select(ModelPrediction).where(ModelPrediction.model_name == "ml_pytorch_mlp"))
         .scalars()
         .all()
     )
@@ -228,7 +242,16 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     )
     hgb.fit(x_all, y_all - base_all)
 
-    # Build 24 future hourly timestamps using strictly available past lags (>= 24h ago)
+    pt = PyTorchResidualForecaster(
+        epochs=140,
+        lr=0.006,
+        d_model=96,
+        num_blocks=2,
+        dropout=0.12,
+        n_seeds=3,
+        weight_decay=2e-3,
+    ).fit(x_all, y_all, base_all)
+
     hist = raw_df.sort_values("ts_utc").reset_index(drop=True)
     last_ts = pd.to_datetime(hist["ts_utc"].iloc[-1], utc=True).to_pydatetime()
     load_by_ts = dict(zip(pd.to_datetime(hist["ts_utc"], utc=True), hist["load_mwh"].astype(float)))
@@ -240,7 +263,10 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
     rolling_std = float(np.std(recent_loads[-24:]))
     ewm_val = float(pd.Series(recent_loads).ewm(span=24).mean().iloc[-1])
 
-    future_points: list[FutureForecastPoint] = []
+    future_rows = []
+    future_bases = []
+    future_ts_list = []
+
     for h in range(1, 25):
         fts = last_ts + timedelta(hours=h)
         t24 = pd.Timestamp(fts - timedelta(hours=24))
@@ -258,8 +284,9 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
         hour = fts.hour
         dow = fts.weekday()
         how = dow * 24 + hour
-        row_x = np.array(
-            [[
+
+        future_rows.append(
+            [
                 math.sin(2 * math.pi * hour / 24.0),
                 math.cos(2 * math.pi * hour / 24.0),
                 math.sin(2 * math.pi * dow / 7.0),
@@ -267,7 +294,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
                 math.sin(2 * math.pi * how / 168.0),
                 math.cos(2 * math.pi * how / 168.0),
                 1.0 if dow >= 5 else 0.0,
-                1.0 if is_german_holiday(fts.astimezone(ZoneInfo("Europe/Berlin")).date()) else 0.0,
+                1.0 if is_german_holiday(fts.astimezone(BERLIN_TZ).date()) else 0.0,
                 1.0 if dow == 0 else 0.0,
                 1.0 if dow == 6 else 0.0,
                 l24,
@@ -280,17 +307,27 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
                 l24 - l48,
                 r24,
                 p24,
-            ]],
-            dtype=float,
+            ]
         )
-        base_val = 0.55 * l168 + 0.45 * l24
-        pred_mwh = max(25000.0, float(base_val + hgb.predict(row_x)[0]))
+        future_bases.append(0.55 * l168 + 0.45 * l24)
+        future_ts_list.append(fts)
+
+    x_fut = np.array(future_rows, dtype=float)
+    b_fut = np.array(future_bases, dtype=float)
+    pt_preds, pt_stds = pt.predict_with_std(x_fut, b_fut)
+    hgb_preds = b_fut + hgb.predict(x_fut)
+    ens_fut = 0.75 * pt_preds + 0.25 * hgb_preds
+
+    future_points: list[FutureForecastPoint] = []
+    for fts, pred_val, std_val in zip(future_ts_list, ens_fut, pt_stds):
+        pred_mwh = max(25000.0, float(pred_val))
+        half = band_half + 0.5 * float(std_val)
         future_points.append(
             FutureForecastPoint(
                 ts_utc=fts,
                 predicted_mwh=round(pred_mwh, 2),
-                pred_low_mwh=round(max(20000.0, pred_mwh - band_half), 2),
-                pred_high_mwh=round(pred_mwh + band_half, 2),
+                pred_low_mwh=round(max(20000.0, pred_mwh - half), 2),
+                pred_high_mwh=round(pred_mwh + half, 2),
             )
         )
 
@@ -379,7 +416,7 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
 
     labels = {
         "ml_ensemble": "Ensemble (PyTorch + GradientBoosting)",
-        "ml_pytorch_mlp": "PyTorch Residual-Netz (GridLoadMLP)",
+        "ml_pytorch_mlp": "PyTorch Residual-Netz (Wide & Deep ResNet)",
         "ml_hgb": "HistGradientBoosting (MAE-optimiert)",
         "ml_ridge": "Ridge Regression (Linear-Baseline)",
         "naive_24h": "Naive 24h-Baseline",

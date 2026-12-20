@@ -12,8 +12,15 @@ interface HeroKpisProps {
 
 export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: HeroKpisProps) {
   const topScore = scorecards?.[0];
+  const smardScore = scorecards?.find((s) => s.model_name === "official_smard");
   const pytorchScore = scorecards?.find((s) => s.model_name === "ml_pytorch_mlp");
   const mlBess = bess?.scorecards?.[0];
+  const topShort =
+    topScore?.model_name === "ml_pytorch_mlp"
+      ? "PyTorch #1"
+      : topScore?.model_name === "ml_ensemble"
+        ? "Ensemble #1"
+        : "SMARD #1";
 
   return (
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -71,10 +78,14 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums sm:text-3xl">
             {topScore ? `${topScore.mape_pct} %` : "–"}
           </span>
-          <span className="text-[11px] text-slate-400">SMARD</span>
+          <span className="text-[11px] font-semibold text-emerald-300">{topShort}</span>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[11px]">
-          <span className="text-purple-300">PyTorch {pytorchScore ? `${pytorchScore.mape_pct} %` : "–"}</span>
+          <span className="text-purple-300">
+            {topScore?.model_name === "official_smard"
+              ? `PyTorch ${pytorchScore ? `${pytorchScore.mape_pct} %` : "–"}`
+              : `SMARD ${smardScore ? `${smardScore.mape_pct} %` : "–"}`}
+          </span>
           <span className="font-mono text-slate-400">{topScore ? `R² ${topScore.r2_score}` : ""}</span>
         </div>
       </div>

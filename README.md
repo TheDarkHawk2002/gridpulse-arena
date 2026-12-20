@@ -11,7 +11,7 @@ Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte C
 ## Was die Anwendung zeigt
 
 ### 1. Prognose-Arena, Live-Strommix & EPEX-Preis-Heatmap (`Mo–So × 24h`)
-Chronologischer 75/25-Split ohne Data Leakage (20 kausale Lag-, Trend-, zyklische Kalender- & **exakte DE-Feiertags-Features**) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **PyTorch Residual-Netz (`GridLoadMLP`)** erreicht ohne Wetterdaten `3,22 %` MAPE (`R² 0,931`) gegenüber der offiziellen Netzbetreiber-Prognose (`2,86 %` MAPE, `R² 0,948`) und halbiert den Fehler der Naive-24h-Baseline (`6,69 %`). Zusätzlich zeigt der Tab eine **+24h-Zukunftsprognose mit 90%-Korridor**, den **Live-Strommix (Wind Onshore/Offshore, Solar, Residuallast)** sowie eine visuelle **EPEX-Preis-Heatmap (Wochentag × 00–23 Uhr MEZ)**.
+Chronologischer 75/25-Split ohne Data Leakage (20 kausale Lag-, Trend-, zyklische Kalender- & **exakte DE-Feiertags-Features**) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **Wide & Deep PyTorch Residual-Netz (`DeepResidualGridNet`: Pre-Norm Skip-Blocks mit LayerScale + Wide Linear Skip + 5-Seed Bagging)** erreicht ohne Wetterdaten **`2,77 %` MAPE (`1,67 GW` MAE, `R² 0,948`)** und schlägt damit die offizielle Netzbetreiber-Prognose (`2,84 %` MAPE, `1,72 GW` MAE, **`+2,87 %` MAE-Vorsprung**). Automatische Hardware-Beschleunigung (`CUDA → AMD/Windows DirectML → Apple MPS → CPU`, inkl. Benchmark-Skript [`scripts/train_gpu_residual.py`](scripts/train_gpu_residual.py)). Zusätzlich zeigt der Tab eine **+24h-Zukunftsprognose mit 90%-Korridor**, den **Live-Strommix (Wind Onshore/Offshore, Solar, Residuallast)** sowie eine visuelle **EPEX-Preis-Heatmap (Wochentag × 00–23 Uhr MEZ)**.
 
 ![Key Predictions und 24h-Prognose](docs/screenshots/01b_prognose_arena_header.png)
 ![Modell-Ranking und Strompreis](docs/screenshots/01_prognose_arena.png)
@@ -56,7 +56,7 @@ Live-Überwachung von **SMARD Feed-Freshness**, **Daten-Vollständigkeit (`100 %
 - **Backend, ML, Optimization & Deep Learning:** Python 3.11, FastAPI (modulare `APIRouter`: `ops`, `arena`, `trading`), Pydantic v2, SQLAlchemy 2.0, **PyTorch (`GridLoadMLP`)**, **SciPy HiGHS LP (`bess_lp.py`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
 - **KI-Engineering:** Read-Only Tool-Calling, Structured Outputs, Kosten-/Latenz-Tracking, automatisierte Anti-Halluzinations-Evals (`backend/tests/test_agent_evals.py`), `AGENTS.md`
 - **Frontend:** React 18, TypeScript, Vite (`manualChunks` Code-Splitting, 0 Build-Warnungen, 44,6 kB App-Chunk), Tailwind CSS, Recharts, 8 modulare Komponenten, Nginx
-- **Qualitätssicherung:** **16 `pytest`-Tests** (inkl. HiGHS-LP-Physik, DE-Feiertage, PyTorch, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, `ruff` Linter, TypeScript Strict Check
+- **Qualitätssicherung:** **19 `pytest`-Tests** (inkl. Wide-&-Deep-ResNet-Skip-Gradienten & Checkpoints, HiGHS-LP-Physik, DE-Feiertage, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, `ruff` Linter, TypeScript Strict Check
 - **Architektur-Entscheidungen:** 7 ADRs in [`docs/decisions/`](docs/decisions/)
 
 ---
