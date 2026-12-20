@@ -1,0 +1,75 @@
+# GridPulse Arena
+
+**Full-Stack Data-, ML- & KI-Agenten-Plattform auf echten deutschen Energiedaten (SMARD) + ehrlichem Energie-zu-Aktien-Impact-Backtest.**
+
+Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte Container (**PostgreSQL 16**, **FastAPI + ML/Agent-Backend**, **React + TypeScript Frontend**), ziehen automatisch echte stündliche deutsche Stromdaten von der Bundesnetzagentur (**SMARD API**) sowie historische Aktienkurse von 5 deutschen Energie-/Industrie-Aktien (**RWE, E.ON, Nordex, SMA Solar, BASF**) und stellen sie interaktiv gegenüber.
+
+---
+
+## Was die Anwendung zeigt
+
+### 1. Prognose-Arena: Offizielle SMARD-Prognose vs. Eigene ML-Modelle
+Chronologischer 75/25-Split ohne Data Leakage (streng kausale Lag-, Rolling- & Kalender-Features): `HistGradientBoostingRegressor` und `Ridge Regression` treten auf identischen ungesehenen Teststunden gegen die offizielle SMARD-Verbrauchsprognose und eine naive 24h-Baseline an.
+
+![Prognose-Arena](docs/screenshots/01_prognose_arena.png)
+
+### 2. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
+Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote statt Finanz-Hype.
+
+![Aktien-Impact und Backtest](docs/screenshots/02_aktien_impact.png)
+
+### 3. KI-Analyse-Agent mit Read-Only SQL-Tools & Live Tool-Trace
+Der KI-Agent rät keine Zahlen, sondern führt vier geprüfte Read-Only-Tools aus (`query_energy_summary`, `get_anomalies`, `compare_models`, `get_stock_event_impact`), liefert ein Pydantic-validiertes JSON (`AgentReport`) und zeigt rechts im „Röntgenblick“-Panel jeden Tool-Aufruf mit Laufzeit und Ergebnis-Vorschau. Läuft optional mit `OPENAI_API_KEY` oder kostenlos im deterministischen `local_tool_agent`-Modus.
+
+![KI-Agent Bericht](docs/screenshots/03a_ki_agent_report.png)
+![KI-Agent Guesses und Tool-Trace](docs/screenshots/03b_ki_agent_guesses_trace.png)
+
+### 4. Anomalie-Explorer, CSV-Live-Test & OpenAPI/Swagger
+Automatische Erkennung von **Preisspitzen**, **Dunkelflauten** und **Negativpreisen**, ein 1-Klick-CSV-Upload zum Testen eigener Zeitreihen sowie eine vollständig typisierte Swagger-Dokumentation unter `/docs`.
+
+![Anomalie-Explorer](docs/screenshots/04_anomalie_explorer.png)
+![CSV-Demo und Architektur](docs/screenshots/05_csv_demo_architektur.png)
+![FastAPI Swagger UI](docs/screenshots/06_fastapi_swagger.png)
+
+---
+
+## Tech-Stack & Architektur
+
+- **Infrastruktur:** Docker, Docker Compose (Healthchecks, Multi-Stage-Builds), GitHub Actions CI
+- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente `UPSERT`s, SQL-Views in `sql/001_schema.sql`)
+- **Backend & ML:** Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0, `pandas`, `NumPy`, `scikit-learn`, `httpx`, `yfinance`
+- **KI-Engineering:** Read-Only Tool-Calling, Structured Outputs, Kosten-/Latenz-Tracking, automatisierte Anti-Halluzinations-Evals (`backend/tests/test_agent_evals.py`), `AGENTS.md`
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, Nginx
+- **Qualitätssicherung:** `pytest` (Unit-, API-, ETL-, CSV- & AI-Eval-Tests), `ruff` Linter, TypeScript Strict Check
+- **Architektur-Entscheidungen:** 5 kurze ADRs in [`docs/decisions/`](docs/decisions/)
+
+---
+
+## Schnellstart (1 Befehl)
+
+```bash
+git clone <repo-url>
+cd gridpulse-arena
+docker compose up --build
+```
+
+Danach im Browser öffnen:
+- **Web-App:** http://localhost:5173
+- **Swagger / OpenAPI:** http://localhost:8000/docs
+
+*(Optional: Für Live-LLM-Synthese `.env.example` nach `.env` kopieren und `OPENAI_API_KEY` setzen. Ohne Key läuft der kostenlose `local_tool_agent`-Modus mit exakt denselben SQL-Tools.)*
+
+---
+
+## Tests, KI-Evals & Linting ausführen
+
+```bash
+docker exec gridpulse-backend ruff check app tests
+docker exec gridpulse-backend python -m pytest tests -v
+```
+
+---
+
+## Hinweis
+
+Alle Aktien-Analysen und KI-Impact-Einschätzungen dienen ausschließlich Forschungs- und Demonstrationszwecken (**keine Anlageberatung**).

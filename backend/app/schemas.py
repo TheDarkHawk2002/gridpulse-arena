@@ -1,0 +1,141 @@
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class HealthResponse(BaseModel):
+    status: str
+    database: str
+    energy_rows: int
+    stock_rows: int
+    anomaly_rows: int
+    prediction_rows: int
+
+
+class SyncResponse(BaseModel):
+    energy_rows_upserted: int
+    energy_source: str
+    stock_rows_upserted: int
+    stock_source: str
+    anomalies_detected: int
+    predictions_written: int
+    duration_ms: int
+
+
+class EnergyPoint(BaseModel):
+    ts_utc: datetime
+    load_mwh: float | None
+    official_forecast_mwh: float | None
+    ml_hgb_mwh: float | None = None
+    ml_ridge_mwh: float | None = None
+    solar_mwh: float | None
+    wind_onshore_mwh: float | None
+    wind_offshore_mwh: float | None
+    renewable_share_pct: float | None
+    price_eur_mwh: float | None
+
+
+class ModelScorecard(BaseModel):
+    model_name: str
+    label: str
+    mae_mwh: float
+    rmse_mwh: float
+    mape_pct: float
+    samples: int
+    beats_official_pct: float | None = None
+
+
+class ArenaCompareResponse(BaseModel):
+    points: list[EnergyPoint]
+    scorecards: list[ModelScorecard]
+    winner: str
+    summary_note: str
+
+
+class AnomalyItem(BaseModel):
+    ts_utc: datetime
+    event_type: str
+    severity: str
+    metric_value: float
+    threshold_value: float
+    description: str
+
+
+class StockImpactItem(BaseModel):
+    ticker: str
+    company_name: str
+    sector_role: str
+    latest_close: float
+    corr_with_price: float | None
+    corr_with_renewables: float | None
+    avg_return_1d_after_price_spike: float | None
+    avg_return_3d_after_price_spike: float | None
+    avg_return_1d_after_dunkelflaute: float | None
+    sample_spike_days: int
+    sample_dunkelflaute_days: int
+    signal_strength: Literal["schwach / Rauschen", "moderat", "auffaellig"]
+
+
+class StockImpactResponse(BaseModel):
+    items: list[StockImpactItem]
+    aligned_days: int
+    backtest_hit_rate_pct: float | None
+    honest_conclusion: str
+    disclaimer: str
+
+
+class CsvAnalysisResponse(BaseModel):
+    filename: str
+    rows_parsed: int
+    mae_baseline: float
+    mae_ml_model: float
+    improvement_pct: float
+    preview: list[dict]
+    note: str
+
+
+class ToolTraceStep(BaseModel):
+    step: int
+    tool_name: str
+    arguments: dict
+    duration_ms: int
+    result_summary: str
+
+
+class StockImpactGuess(BaseModel):
+    ticker: str
+    company_name: str
+    direction: Literal["leicht positiv", "neutral", "leicht negativ"]
+    confidence: Literal["niedrig", "mittel"]
+    rationale: str
+
+
+class AgentRequest(BaseModel):
+    question: str = Field(
+        default="Analysiere die aktuellen Strompreis-Anomalien, vergleiche das ML-Modell mit der offiziellen Prognose und gib eine ehrliche Einschaetzung zum moeglichen Einfluss auf Energie-Aktien.",
+        min_length=5,
+        max_length=500,
+    )
+
+
+class AgentReport(BaseModel):
+    question: str
+    mode: Literal["openai_tool_agent", "local_tool_agent"]
+    summary: str
+    key_findings: list[str]
+    stock_impact_guesses: list[StockImpactGuess]
+    tool_trace: list[ToolTraceStep]
+    latency_ms: int
+    estimated_cost_usd: float
+    disclaimer: str
+    generated_at: datetime
+
+
+class StockSeriesPoint(BaseModel):
+    trade_date: date
+    ticker: str
+    close_price: float
+    return_1d_pct: float | None
+    avg_price_eur_mwh: float | None
+    avg_renewable_share_pct: float | None
