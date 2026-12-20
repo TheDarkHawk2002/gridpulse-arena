@@ -1,4 +1,9 @@
-"""Battery Energy Storage System (BESS) Day-Ahead Arbitrage & P&L Simulator + Weather Ablation."""
+"""Battery Energy Storage System (BESS) Day-Ahead Arbitrage & P&L Simulator + Weather Ablation.
+
+Uses an exact Linear Programming solver (HiGHS via scipy.optimize.linprog) for hourly dispatch
+under realistic LFP physical constraints (SoC 10-90%, symmetric efficiency, max daily cycles,
+LFP cycle degradation, trading fees, terminal SoC neutrality) inside an expanding Walk-Forward loop.
+"""
 
 from __future__ import annotations
 
@@ -15,9 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.etl.weather_client import fetch_germany_weather_hourly
+from app.ml.bess_lp import BessParams, solve_daily_bess_lp
+from app.ml.holidays import is_german_holiday
 from app.models import EnergyHourly
 from app.schemas import (
     BessDailyPnlPoint,
+    BessHourlyDispatchPoint,
     BessSimulationResponse,
     BessStrategyScorecard,
     WeatherAblationResponse,
@@ -45,58 +53,6 @@ def _load_energy_price_df(db: Session) -> pd.DataFrame:
             for r in rows
         ]
     )
-
-
-def _simulate_bess_day(
-    actual_prices: np.ndarray,
-    signal_prices: np.ndarray,
-    capacity_mwh: float,
-    power_mw: float,
-    efficiency: float,
-    fee_eur_mwh: float,
-    degradation_eur_mwh: float,
-    soc_start: float,
-) -> tuple[float, float, float]:
-    """Simulate 24 hourly steps of a BESS using signal_prices for dispatch and actual_prices for settlement."""
-    eta = math.sqrt(efficiency)
-    min_soc = capacity_mwh * 0.10
-    max_soc = capacity_mwh * 0.90
-    soc = min(max_soc, max(min_soc, soc_start))
-
-    # Pick cheapest 3 hours to charge and most expensive 3 hours to discharge based on signal_prices
-    n = len(actual_prices)
-    k = min(3, max(1, n // 6))
-    order = np.argsort(signal_prices)
-    charge_hours = set(order[:k].tolist())
-    discharge_hours = set(order[-k:].tolist())
-
-    # Only trade if expected spread exceeds efficiency loss + fees + LFP battery degradation cost
-    avg_low = float(np.mean(signal_prices[list(charge_hours)]))
-    avg_high = float(np.mean(signal_prices[list(discharge_hours)]))
-    min_profitable_spread = (abs(avg_low) * (1.0 / efficiency - 1.0)) + 2.0 * fee_eur_mwh + degradation_eur_mwh
-    if (avg_high - avg_low) <= min_profitable_spread:
-        return 0.0, soc, 0.0
-
-    pnl = 0.0
-    discharged_mwh = 0.0
-    for h in range(n):
-        p = float(actual_prices[h])
-        if h in charge_hours and soc < max_soc:
-            room = max_soc - soc
-            grid_in = min(power_mw, room / eta)
-            soc += grid_in * eta
-            pnl -= grid_in * (p + fee_eur_mwh)
-        elif h in discharge_hours and soc > min_soc:
-            avail = soc - min_soc
-            stored_out = min(power_mw / eta, avail)
-            grid_out = stored_out * eta
-            soc -= stored_out
-            discharged_mwh += grid_out
-            # Deduct trading fee + LFP battery wear (degradation) per discharged MWh
-            pnl += grid_out * (p - fee_eur_mwh - degradation_eur_mwh)
-
-    usable_cap = max(1.0, max_soc - min_soc)
-    return pnl, soc, discharged_mwh / usable_cap
 
 
 def _build_strategy_metrics(
@@ -144,8 +100,9 @@ def run_bess_simulation(
     efficiency: float = 0.88,
     fee_eur_mwh: float = 2.0,
     degradation_eur_mwh: float = 8.0,
+    max_daily_cycles: float = 1.5,
 ) -> BessSimulationResponse:
-    """Run expanding Walk-Forward ML price forecast vs. Rule Bot vs. Perfect Foresight BESS arbitrage."""
+    """Run expanding Walk-Forward ML price forecast + HiGHS LP BESS arbitrage backtest."""
     raw = _load_energy_price_df(db).dropna(subset=["price_eur_mwh", "load_mwh"]).reset_index(drop=True)
     if len(raw) < 168:
         return BessSimulationResponse(
@@ -154,10 +111,13 @@ def run_bess_simulation(
             efficiency_pct=round(efficiency * 100, 1),
             fee_eur_mwh=fee_eur_mwh,
             degradation_eur_mwh=degradation_eur_mwh,
+            max_daily_cycles=max_daily_cycles,
             walk_forward=True,
             days_simulated=0,
+            latest_day_date=None,
             scorecards=[],
             daily_pnl=[],
+            latest_day_dispatch=[],
         )
 
     cache_key = (
@@ -168,27 +128,54 @@ def run_bess_simulation(
         efficiency,
         fee_eur_mwh,
         degradation_eur_mwh,
+        max_daily_cycles,
     )
     if cache_key in _BESS_CACHE:
         return _BESS_CACHE[cache_key]
 
+    params = BessParams(
+        capacity_mwh=capacity_mwh,
+        power_mw=power_mw,
+        efficiency=efficiency,
+        fee_eur_mwh=fee_eur_mwh,
+        degradation_eur_mwh=degradation_eur_mwh,
+        max_daily_cycles=max_daily_cycles,
+    )
+
     df = raw.copy()
     ts = pd.to_datetime(df["ts_utc"], utc=True)
-    df["day"] = ts.dt.date
-    df["hour"] = ts.dt.hour
-    df["dow"] = ts.dt.dayofweek
-    df["residual_load_mwh"] = df["load_mwh"] - (df["solar_mwh"] + df["wind_onshore_mwh"] + df["wind_offshore_mwh"])
+    berlin_ts = ts.dt.tz_convert("Europe/Berlin")
+    df["day"] = berlin_ts.dt.date
+    df["hour"] = berlin_ts.dt.hour
+    df["dow"] = berlin_ts.dt.dayofweek
+    df["is_holiday"] = df["day"].map(is_german_holiday).astype(float)
+    df["residual_load_mwh"] = df["load_mwh"] - (
+        df["solar_mwh"] + df["wind_onshore_mwh"] + df["wind_offshore_mwh"]
+    )
 
     # Strictly causal price features (lags >= 24h)
     df["p_lag24"] = df["price_eur_mwh"].shift(24)
     df["p_lag48"] = df["price_eur_mwh"].shift(48)
     df["p_lag168"] = df["price_eur_mwh"].shift(168).fillna(df["price_eur_mwh"].shift(24))
+    df["p_roll24_mean"] = df["price_eur_mwh"].shift(24).rolling(24, min_periods=6).mean()
     df["res_lag24"] = df["residual_load_mwh"].shift(24)
+    df["res_lag168"] = df["residual_load_mwh"].shift(168).fillna(df["residual_load_mwh"].shift(24))
     df["hour_sin"] = np.sin(2 * math.pi * df["hour"] / 24.0)
     df["hour_cos"] = np.cos(2 * math.pi * df["hour"] / 24.0)
     df["is_wknd"] = (df["dow"] >= 5).astype(float)
 
-    feat_cols = ["p_lag24", "p_lag48", "p_lag168", "res_lag24", "hour_sin", "hour_cos", "is_wknd"]
+    feat_cols = [
+        "p_lag24",
+        "p_lag48",
+        "p_lag168",
+        "p_roll24_mean",
+        "res_lag24",
+        "res_lag168",
+        "hour_sin",
+        "hour_cos",
+        "is_wknd",
+        "is_holiday",
+    ]
     clean = df.dropna(subset=feat_cols).reset_index(drop=True)
 
     # Expanding Walk-Forward backtest: before EACH trade day d, retrain strictly on days < d (zero look-ahead)
@@ -205,44 +192,45 @@ def run_bess_simulation(
     pnls_rule: list[float] = []
     cyc_opt = cyc_ml = cyc_rule = 0.0
     daily_points: list[BessDailyPnlPoint] = []
+    latest_dispatch: list[BessHourlyDispatchPoint] = []
+    latest_day_date = None
 
     cum_opt = cum_ml = cum_rule = 0.0
 
-    for d in test_days:
+    for idx, d in enumerate(test_days):
         hist_df = clean[clean["day"] < d]
-        price_model = make_pipeline(StandardScaler(), Ridge(alpha=20.0))
+        price_model = make_pipeline(StandardScaler(), Ridge(alpha=25.0))
         price_model.fit(hist_df[feat_cols].values, hist_df["price_eur_mwh"].values)
 
-        sub = clean[clean["day"] == d].sort_values("hour")
+        sub = clean[clean["day"] == d].sort_values("ts_utc")
         actual_p = sub["price_eur_mwh"].values
         ml_p = price_model.predict(sub[feat_cols].values)
 
-        # Simple fixed rule signal: low signal at 02-04h & 13h, high signal at 08-09h & 18-20h
+        # Fixed schedule rule signal (charges night/midday trough, discharges morning/evening peak)
         hours = sub["hour"].values
         rule_signal = np.array(
-            [10.0 if h in (2, 3, 4, 13) else (150.0 if h in (8, 9, 18, 19, 20) else 70.0) for h in hours]
+            [15.0 if h in (2, 3, 4, 13, 14) else (145.0 if h in (8, 9, 18, 19, 20) else 75.0) for h in hours]
         )
 
-        p_opt, soc_opt, c_opt = _simulate_bess_day(
-            actual_p, actual_p, capacity_mwh, power_mw, efficiency, fee_eur_mwh, degradation_eur_mwh, soc_opt
-        )
-        p_ml, soc_ml, c_ml = _simulate_bess_day(
-            actual_p, ml_p, capacity_mwh, power_mw, efficiency, fee_eur_mwh, degradation_eur_mwh, soc_ml
-        )
-        p_rule, soc_rule, c_rule = _simulate_bess_day(
-            actual_p, rule_signal, capacity_mwh, power_mw, efficiency, fee_eur_mwh, degradation_eur_mwh, soc_rule
-        )
+        # Solve exact HiGHS LP for all 3 strategies under identical physical constraints
+        res_opt = solve_daily_bess_lp(actual_p, actual_p, params, soc_opt)
+        res_ml = solve_daily_bess_lp(ml_p, actual_p, params, soc_ml)
+        res_rule = solve_daily_bess_lp(rule_signal, actual_p, params, soc_rule)
 
-        pnls_opt.append(p_opt)
-        pnls_ml.append(p_ml)
-        pnls_rule.append(p_rule)
-        cyc_opt += c_opt
-        cyc_ml += c_ml
-        cyc_rule += c_rule
+        soc_opt = res_opt.soc_end_mwh
+        soc_ml = res_ml.soc_end_mwh
+        soc_rule = res_rule.soc_end_mwh
 
-        cum_opt += p_opt
-        cum_ml += p_ml
-        cum_rule += p_rule
+        pnls_opt.append(res_opt.pnl_eur)
+        pnls_ml.append(res_ml.pnl_eur)
+        pnls_rule.append(res_rule.pnl_eur)
+        cyc_opt += res_opt.cycles_used
+        cyc_ml += res_ml.cycles_used
+        cyc_rule += res_rule.cycles_used
+
+        cum_opt += res_opt.pnl_eur
+        cum_ml += res_ml.pnl_eur
+        cum_rule += res_rule.pnl_eur
 
         daily_points.append(
             BessDailyPnlPoint(
@@ -254,11 +242,33 @@ def run_bess_simulation(
             )
         )
 
+        # Capture the latest complete day's 24h LP schedule & SoC trajectory for UI inspection
+        if idx == len(test_days) - 1:
+            latest_day_date = d
+            ts_list = sub["ts_utc"].tolist()
+            for t in range(len(actual_p)):
+                ml_c = float(res_ml.charge_mw[t])
+                ml_d = float(res_ml.discharge_mw[t])
+                opt_net = float(res_opt.discharge_mw[t] - res_opt.charge_mw[t])
+                latest_dispatch.append(
+                    BessHourlyDispatchPoint(
+                        hour=int(hours[t]),
+                        ts_utc=ts_list[t].to_pydatetime() if hasattr(ts_list[t], "to_pydatetime") else ts_list[t],
+                        price_eur_mwh=round(float(actual_p[t]), 2),
+                        ml_signal_eur_mwh=round(float(ml_p[t]), 2),
+                        ml_charge_mw=round(ml_c, 2),
+                        ml_discharge_mw=round(ml_d, 2),
+                        ml_net_mw=round(ml_d - ml_c, 2),
+                        ml_soc_pct=round(float(res_ml.soc_pct_trajectory[t]), 1),
+                        opt_net_mw=round(opt_net, 2),
+                    )
+                )
+
     perfect_total = float(sum(pnls_opt))
     scorecards = [
-        _build_strategy_metrics("ml_bot", "ML-Prognose-Bot (Leak-Free)", pnls_ml, cyc_ml, perfect_total),
+        _build_strategy_metrics("ml_bot", "ML-Prognose + HiGHS LP-Bot", pnls_ml, cyc_ml, perfect_total),
         _build_strategy_metrics("rule_bot", "Fester Zeitplan-Bot (Regel)", pnls_rule, cyc_rule, perfect_total),
-        _build_strategy_metrics("perfect_foresight", "Perfect Foresight (Optimum)", pnls_opt, cyc_opt, perfect_total),
+        _build_strategy_metrics("perfect_foresight", "Perfect Foresight (LP-Optimum)", pnls_opt, cyc_opt, perfect_total),
     ]
 
     result = BessSimulationResponse(
@@ -267,10 +277,13 @@ def run_bess_simulation(
         efficiency_pct=round(efficiency * 100.0, 1),
         fee_eur_mwh=fee_eur_mwh,
         degradation_eur_mwh=degradation_eur_mwh,
+        max_daily_cycles=max_daily_cycles,
         walk_forward=True,
         days_simulated=len(test_days),
+        latest_day_date=latest_day_date,
         scorecards=scorecards,
         daily_pnl=daily_points,
+        latest_day_dispatch=latest_dispatch,
     )
     _BESS_CACHE[cache_key] = result
     return result
@@ -302,7 +315,6 @@ def compute_weather_ablation(db: Session, allow_fallback: bool = True) -> Weathe
 
     merged = pd.merge(raw, w_df, on="ts_utc", how="inner").sort_values("ts_utc").reset_index(drop=True)
     if len(merged) < 96:
-        # Use fallback if timestamps didn't overlap
         w_df, w_source = fetch_germany_weather_hourly(past_days=60, allow_fallback=True)
         merged = pd.merge_asof(
             raw.sort_values("ts_utc"),

@@ -168,16 +168,32 @@ export interface BessDailyPnlPoint {
   avg_spread_eur_mwh: number;
 }
 
+export interface BessHourlyDispatchPoint {
+  hour: number;
+  ts_utc: string;
+  price_eur_mwh: number;
+  ml_signal_eur_mwh: number;
+  ml_charge_mw: number;
+  ml_discharge_mw: number;
+  ml_net_mw: number;
+  ml_soc_pct: number;
+  opt_net_mw: number;
+}
+
 export interface BessSimulationResponse {
   capacity_mwh: number;
   power_mw: number;
   efficiency_pct: number;
   fee_eur_mwh: number;
   degradation_eur_mwh: number;
+  max_daily_cycles: number;
+  optimizer_method: string;
   walk_forward: boolean;
   days_simulated: number;
+  latest_day_date: string | null;
   scorecards: BessStrategyScorecard[];
   daily_pnl: BessDailyPnlPoint[];
+  latest_day_dispatch: BessHourlyDispatchPoint[];
 }
 
 export interface WeatherAblationResponse {
@@ -231,9 +247,9 @@ export const api = {
   stocksImpact: () => fetchJson<StockImpactResponse>("/api/stocks/impact"),
   stocksSeries: (ticker: string) =>
     fetchJson<StockSeriesPoint[]>(`/api/stocks/series?ticker=${encodeURIComponent(ticker)}`),
-  tradingBess: (capacityMwh: number, feeEurMwh: number) =>
+  tradingBess: (capacityMwh: number, feeEurMwh: number, degradationEurMwh = 8) =>
     fetchJson<BessSimulationResponse>(
-      `/api/trading/bess?capacity_mwh=${capacityMwh}&power_mw=${Math.round(capacityMwh / 2)}&fee_eur_mwh=${feeEurMwh}`
+      `/api/trading/bess?capacity_mwh=${capacityMwh}&power_mw=${Math.round(capacityMwh / 2)}&fee_eur_mwh=${feeEurMwh}&degradation_eur_mwh=${degradationEurMwh}`
     ),
   weatherAblation: () => fetchJson<WeatherAblationResponse>("/api/weather/ablation"),
   opsStatus: () => fetchJson<OpsStatusResponse>("/api/ops/status"),

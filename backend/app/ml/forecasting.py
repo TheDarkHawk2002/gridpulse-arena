@@ -1,5 +1,6 @@
 from datetime import timedelta, timezone
 import math
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,7 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.ml.holidays import is_german_holiday
 from app.ml.pytorch_model import PyTorchResidualForecaster
 from app.models import EnergyHourly, ModelPrediction
 from app.schemas import FutureForecastPoint, KeyPredictions, ModelScorecard
@@ -22,6 +24,7 @@ FEATURE_COLS = [
     "how_sin",
     "how_cos",
     "is_weekend",
+    "is_holiday",
     "is_monday",
     "is_sunday",
     "lag_24h",
@@ -61,6 +64,7 @@ def build_time_series_features(df: pd.DataFrame) -> pd.DataFrame:
     data["how_sin"] = np.sin(2 * math.pi * how / 168.0)
     data["how_cos"] = np.cos(2 * math.pi * how / 168.0)
     data["is_weekend"] = (dow >= 5).astype(float)
+    data["is_holiday"] = ts.dt.tz_convert("Europe/Berlin").dt.date.map(is_german_holiday).astype(float)
     data["is_monday"] = (dow == 0).astype(float)
     data["is_sunday"] = (dow == 6).astype(float)
 
@@ -263,6 +267,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
                 math.sin(2 * math.pi * how / 168.0),
                 math.cos(2 * math.pi * how / 168.0),
                 1.0 if dow >= 5 else 0.0,
+                1.0 if is_german_holiday(fts.astimezone(ZoneInfo("Europe/Berlin")).date()) else 0.0,
                 1.0 if dow == 0 else 0.0,
                 1.0 if dow == 6 else 0.0,
                 l24,

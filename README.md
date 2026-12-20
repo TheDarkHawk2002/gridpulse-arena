@@ -2,41 +2,46 @@
 
 [![GridPulse Arena CI](https://github.com/TheDarkHawk2002/gridpulse-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/TheDarkHawk2002/gridpulse-arena/actions/workflows/ci.yml)
 
-**Full-Stack Data-, ML- & KI-Agenten-Plattform auf echten deutschen Energiedaten (SMARD) + 24h-Zukunftsprognose + ehrlichem Energie-zu-Aktien-Impact-Backtest.**
+**Full-Stack Data-, ML-, Energy-Trading- & KI-Agenten-Plattform auf echten deutschen Live-Energiedaten (SMARD + Open-Meteo) mit HiGHS-LP Batteriespeicher-Arbitrage, 24h-Zukunftsprognose und ehrlicher Energie-zu-Aktien-Event-Study.**
 
-Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte Container (**PostgreSQL 16**, **FastAPI + ML/Agent-Backend**, **React + TypeScript Frontend**), ziehen automatisch echte stündliche deutsche Stromdaten von der Bundesnetzagentur (**SMARD API**) sowie historische Aktienkurse von 5 deutschen Energie-/Industrie-Aktien (**RWE, E.ON, Nordex, SMA Solar, BASF**) und stellen sie interaktiv gegenüber.
+Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte Container (**PostgreSQL 16**, **FastAPI + PyTorch/HiGHS-Backend**, **React + TypeScript Frontend**), ziehen automatisch echte stündliche deutsche Stromdaten von der Bundesnetzagentur (**SMARD API**), Live-Wetterdaten (**Open-Meteo**) sowie historische Kurse von 5 deutschen Energie-/Industrie-Aktien (**RWE, E.ON, Nordex, SMA Solar, BASF**) und stellen sie interaktiv gegenüber.
 
 ---
 
 ## Was die Anwendung zeigt
 
-### 1. Prognose-Arena & +24h-Zukunftsprognose (SMARD vs. PyTorch & Ensemble)
-Chronologischer 75/25-Split ohne Data Leakage (19 kausale Lag-, Trend- & Kalender-Features) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **PyTorch Residual-Netz (`GridLoadMLP`)** erreicht ohne Wetterdaten `3,24 %` MAPE (`R² 0,934`) und liegt damit fast auf Augenhöhe mit der offiziellen Netzbetreiber-Prognose (`2,86 %` MAPE, `R² 0,948`). Zusätzlich berechnet die App eine **+24h-Zukunftsprognose mit 90%-Konfidenzband** und hebt die wichtigsten **Key Predictions** (Peak-Last, Tiefstlast, Preisspitzen-Risiko) direkt hervor.
+### 1. Prognose-Arena & +24h-Zukunftsprognose (SMARD Filter 411 vs. PyTorch & Ensemble)
+Chronologischer 75/25-Split ohne Data Leakage (20 kausale Lag-, Trend-, zyklische Kalender- & **exakte DE-Feiertags-Features**) gegen die **echte offizielle SMARD-Verbrauchsprognose (Filter 411)**: Unser **PyTorch Residual-Netz (`GridLoadMLP`)** erreicht ohne Wetterdaten `3,22 %` MAPE (`R² 0,931`) gegenüber der offiziellen Netzbetreiber-Prognose (`2,86 %` MAPE, `R² 0,948`) und halbiert den Fehler der Naive-24h-Baseline (`6,69 %`). Zusätzlich berechnet die App eine gecachte **+24h-Zukunftsprognose mit 90%-Konfidenzband** und hebt die wichtigsten **Key Predictions** direkt hervor.
 
 ![Key Predictions und 24h-Prognose](docs/screenshots/01b_prognose_arena_header.png)
 ![Modell-Ranking und Strompreis](docs/screenshots/01_prognose_arena.png)
 
-### 2. Energy Trading Desk: Batteriespeicher-Arbitrage (BESS) & Open-Meteo Wetter-Ablation
-Simuliert einen **10 MW / 20 MWh Batteriespeicher** (88 % Wirkungsgrad, SoC 10–90 %, einstellbare Handelsgebühren & Speicherkapazität) auf echten SMARD Day-Ahead-Preisen: Unser Leak-Free **ML-Prognose-Bot** erzielt **93,5 % Capture Rate** (27.045 € P&L vs. 24.247 € beim starren Regel-Bot) inkl. **Sharpe Ratio** und **Max Drawdown**. Zusätzlich bindet der Tab kostenlose **Open-Meteo Live-Wetterdaten** (Temperatur, Wind in 100 m Höhe, Solarstrahlung) für die **Residuallast** und eine ehrliche Ablation (*Ohne Wetter vs. Mit Wetter: +4,11 %*) ein.
+### 2. Energy Trading Desk: HiGHS-LP Batteriespeicher-Arbitrage (BESS) & Open-Meteo Wetter-Ablation
+Optimiert einen **10 MW / 20 MWh LFP-Batteriespeicher** mathematisch exakt via **Linear Programming (`scipy.optimize.linprog` / HiGHS)** unter realen physikalischen Grenzen (`SoC 10–90 %`, symmetrischer Wirkungsgrad $\eta = \sqrt{0{,}88}$, `8 €/MWh` LFP-Degradation, einstellbare Gebühren, max. `1,5` Zyklen/Tag & End-of-Day-SoC-Neutralität) in einem **Expanding Walk-Forward Backtest** ohne Look-Ahead:
+- **ML-Prognose + HiGHS LP-Bot (20 echte EPEX-Tage):** **+21.813,71 € P&L** · **60,9 % Capture Rate** · **Sharpe 7,51** · **VaR 95 %: -98,33 €** · **Max DD: -244,73 €** · **18,5 Zyklen**
+- **Fester Zeitplan-Bot (identische LP-Physik):** +9.965,98 € P&L · 27,8 % Capture Rate · VaR 95 %: -371,15 € · 30,0 Zyklen
+- **24h HiGHS LP-Dispatch & Ladezustand (SoC %):** Synchronisierter Stunden-Chart zeigt Laden im Preistal, Entladen im Abendpeak und Rückkehr auf den Start-SoC.
+- **Open-Meteo Live-Wetter-Ablation:** Echte stündliche DE-Wetterdaten (`Temp`, `Wind 100m`, `Solar`, `Residuallast`) verbessern den Last-MAE im A/B-Test von `2,158 GW` auf `2,069 GW` (**`+4,11 %`**).
 
-![Trading Desk BESS und Wetter-Ablation](docs/screenshots/08_trading_desk_bess.png)
+![Trading Desk BESS HiGHS LP und 24h Dispatch](docs/screenshots/08_trading_desk_bess.png)
+![Strategie-Scorecards und Open-Meteo Wetter-Ablation](docs/screenshots/08b_trading_desk_scorecards.png)
 
 ### 3. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
-Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote statt Finanz-Hype.
+Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote (`37,5 %`: kurzfristig dominiert Marktrauschen, kein Finanz-Hype).
 
 ![Aktien-Impact und Backtest](docs/screenshots/02_aktien_impact.png)
 
-### 3. KI-Analyse-Agent mit Read-Only SQL-Tools & Live Tool-Trace
-Der KI-Agent rät keine Zahlen, sondern führt vier geprüfte Read-Only-Tools aus (`query_energy_summary`, `get_anomalies`, `compare_models`, `get_stock_event_impact`), liefert ein Pydantic-validiertes JSON (`AgentReport`) und zeigt rechts im „Röntgenblick“-Panel jeden Tool-Aufruf mit Laufzeit und Ergebnis-Vorschau. Läuft optional mit `OPENAI_API_KEY` oder kostenlos im deterministischen `local_tool_agent`-Modus.
+### 4. KI-Analyse-Agent mit 4 Read-Only SQL-Tools & Live Tool-Trace
+Der KI-Agent rät keine Zahlen, sondern führt vier geprüfte Read-Only-Tools gegen PostgreSQL aus (`query_energy_summary`, `get_anomalies`, `compare_models`, `get_stock_event_impact`), liefert ein Pydantic-validiertes JSON (`AgentReport`), protokolliert jeden Lauf im PostgreSQL-`JSONB`-Audit-Log und zeigt rechts jeden Tool-Aufruf mit Latenz & Ergebnis-Vorschau. Läuft kostenlos im deterministischen `local_tool_agent`-Modus oder optional mit `OPENAI_API_KEY`.
 
 ![KI-Agent Bericht](docs/screenshots/03a_ki_agent_report.png)
 ![KI-Agent Guesses und Tool-Trace](docs/screenshots/03b_ki_agent_guesses_trace.png)
 
-### 4. Anomalie-Explorer, CSV-Live-Test, Swagger API & Prometheus `/metrics`
-Automatische Erkennung von **Preisspitzen**, **Dunkelflauten** und **Negativpreisen**, ein 1-Klick-CSV-Upload zum Testen eigener Zeitreihen, OpenAPI/Swagger unter `/docs` sowie Live-Observability-Metriken im Prometheus-Format unter `/metrics`.
+### 5. Betrieb, Model-Drift, Audit-Log, CSV-Demo, Swagger & Prometheus `/metrics`
+Live-Überwachung von **SMARD Feed-Freshness**, **Daten-Vollständigkeit (`100 %`)**, **72h-vs-Baseline Model-Drift**, **REMIT-Style PostgreSQL Audit-Log**, **Anomalie-Explorer**, **1-Klick-CSV-Upload**, OpenAPI/Swagger (`/docs`) sowie Live-Observability-Metriken im Prometheus-Format (`/metrics`).
 
+![Betrieb, Drift, CSV-Demo und 7 ADRs](docs/screenshots/09_ops_drift_audit.png)
 ![Anomalie-Explorer](docs/screenshots/04_anomalie_explorer.png)
-![CSV-Demo und Architektur](docs/screenshots/05_csv_demo_architektur.png)
 ![FastAPI Swagger UI](docs/screenshots/06_fastapi_swagger.png)
 ![Prometheus Metrics](docs/screenshots/07_prometheus_metrics.png)
 
@@ -44,21 +49,21 @@ Automatische Erkennung von **Preisspitzen**, **Dunkelflauten** und **Negativprei
 
 ## Tech-Stack & Architektur
 
-- **Infrastruktur & Orchestrierung:** Docker, Docker Compose (Healthchecks, Multi-Stage-Builds), **Kubernetes-Manifeste (`k8s/`)**, GitHub Actions CI
-- **Observability:** **Prometheus `/metrics`** (HTTP-Zähler/Latenzen, DB-Gauges, ML-Best-MAE, AI-Agent-Latenz) + `monitoring/prometheus.yml`
-- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente `UPSERT`s, `JSONB`, SQL-Views in `sql/001_schema.sql`)
-- **Backend, ML & Deep Learning:** Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0, **PyTorch (`GridLoadMLP`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
+- **Infrastruktur & Orchestrierung:** Docker, Docker Compose (Healthchecks, Multi-Stage-Builds), **Kubernetes-Manifeste (`k8s/`)**, GitHub Actions CI (Node 24 Actions)
+- **Observability & Data Quality:** **Prometheus `/metrics`** (HTTP, DB, ML-Best-MAE, Feed-Freshness, Drift-Ratio, Agent-Latenz) + `/api/ops/status` + `monitoring/prometheus.yml`
+- **Datenbank:** PostgreSQL 16 (normalisiertes Schema, idempotente `UPSERT`s, `JSONB` Audit-Log, SQL-Views in `sql/001_schema.sql`)
+- **Backend, ML, Optimization & Deep Learning:** Python 3.11, FastAPI (modulare `APIRouter`: `ops`, `arena`, `trading`), Pydantic v2, SQLAlchemy 2.0, **PyTorch (`GridLoadMLP`)**, **SciPy HiGHS LP (`bess_lp.py`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
 - **KI-Engineering:** Read-Only Tool-Calling, Structured Outputs, Kosten-/Latenz-Tracking, automatisierte Anti-Halluzinations-Evals (`backend/tests/test_agent_evals.py`), `AGENTS.md`
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, Nginx
-- **Qualitätssicherung:** `pytest` (8 Tests inkl. PyTorch, `/metrics` & AI-Evals), **Playwright E2E-Browser-Tests (`e2e/`)**, `ruff` Linter, TypeScript Strict Check
-- **Architektur-Entscheidungen:** 6 kurze ADRs in [`docs/decisions/`](docs/decisions/)
+- **Frontend:** React 18, TypeScript, Vite (`manualChunks` Code-Splitting, 0 Build-Warnungen, 44,6 kB App-Chunk), Tailwind CSS, Recharts, 8 modulare Komponenten, Nginx
+- **Qualitätssicherung:** **16 `pytest`-Tests** (inkl. HiGHS-LP-Physik, DE-Feiertage, PyTorch, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, `ruff` Linter, TypeScript Strict Check
+- **Architektur-Entscheidungen:** 7 ADRs in [`docs/decisions/`](docs/decisions/)
 
 ---
 
 ## Schnellstart (1 Befehl)
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/TheDarkHawk2002/gridpulse-arena.git
 cd gridpulse-arena
 docker compose up --build
 ```
@@ -66,6 +71,7 @@ docker compose up --build
 Danach im Browser öffnen:
 - **Web-App:** http://localhost:5173
 - **Swagger / OpenAPI:** http://localhost:8000/docs
+- **Prometheus Metrics:** http://localhost:8000/metrics
 
 *(Optional: Für Live-LLM-Synthese `.env.example` nach `.env` kopieren und `OPENAI_API_KEY` setzen. Ohne Key läuft der kostenlose `local_tool_agent`-Modus mit exakt denselben SQL-Tools.)*
 
@@ -96,4 +102,4 @@ kubectl apply -f k8s/
 
 ## Hinweis
 
-Alle Aktien-Analysen und KI-Impact-Einschätzungen dienen ausschließlich Forschungs- und Demonstrationszwecken (**keine Anlageberatung**).
+Alle Aktien-Analysen, BESS-Simulationen und KI-Impact-Einschätzungen dienen ausschließlich Forschungs- und Demonstrationszwecken (**keine Anlageberatung**).

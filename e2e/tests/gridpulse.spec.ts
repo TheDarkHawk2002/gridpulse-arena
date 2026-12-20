@@ -9,11 +9,12 @@ test.describe("GridPulse Arena End-to-End", () => {
     await expect(page.getByRole("cell", { name: /PyTorch Residual-Netz/i })).toBeVisible();
   });
 
-  test("renders Trading Desk (BESS) P&L, Sharpe & Open-Meteo Weather Ablation", async ({ page }) => {
+  test("renders Trading Desk (BESS) HiGHS LP dispatch, P&L & Open-Meteo Weather Ablation", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /Trading Desk \(BESS\)/i }).click();
     await expect(page.getByText(/Batteriespeicher-Arbitrage: Kumulierte P&L/i)).toBeVisible();
-    await expect(page.getByText("ML-Prognose-Bot (Leak-Free)")).toBeVisible();
+    await expect(page.getByText(/24h HiGHS LP-Dispatch & Ladezustand/i)).toBeVisible();
+    await expect(page.getByText("ML-Prognose + HiGHS LP-Bot")).toBeVisible();
     await expect(page.getByText(/Open-Meteo Wetter/i)).toBeVisible();
   });
 
@@ -42,6 +43,6 @@ test.describe("GridPulse Arena End-to-End", () => {
     await expect(page.getByText(/Model-Drift/i)).toBeVisible();
     await page.getByRole("button", { name: /1-Klick Beispiel-CSV testen/i }).click();
     await expect(page.getByText("ML Ridge MAE")).toBeVisible();
-    await expect(page.getByText(/ADR-006:/i)).toBeVisible();
+    await expect(page.getByText(/ADR-007:/i)).toBeVisible();
   });
 });

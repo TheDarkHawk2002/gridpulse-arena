@@ -185,16 +185,32 @@ class BessDailyPnlPoint(BaseModel):
     avg_spread_eur_mwh: float
 
 
+class BessHourlyDispatchPoint(BaseModel):
+    hour: int
+    ts_utc: datetime
+    price_eur_mwh: float
+    ml_signal_eur_mwh: float
+    ml_charge_mw: float
+    ml_discharge_mw: float
+    ml_net_mw: float
+    ml_soc_pct: float
+    opt_net_mw: float
+
+
 class BessSimulationResponse(BaseModel):
     capacity_mwh: float
     power_mw: float
     efficiency_pct: float
     fee_eur_mwh: float
     degradation_eur_mwh: float = 8.0
+    max_daily_cycles: float = 1.5
+    optimizer_method: str = "HiGHS Linear Program (scipy.optimize.linprog)"
     walk_forward: bool = True
     days_simulated: int
+    latest_day_date: date | None = None
     scorecards: list[BessStrategyScorecard]
     daily_pnl: list[BessDailyPnlPoint]
+    latest_day_dispatch: list[BessHourlyDispatchPoint] = []
 
 
 class WeatherAblationResponse(BaseModel):
