@@ -18,6 +18,7 @@ import { downloadFile, TOOLTIP_STYLE } from "../utils/format";
 
 interface TradingDeskTabProps {
   bess: BessSimulationResponse;
+  bessLoading?: boolean;
   weather: WeatherAblationResponse | null;
   bessCap: number;
   onBessCapChange: (cap: number) => void;
@@ -31,6 +32,7 @@ interface TradingDeskTabProps {
 
 export function TradingDeskTab({
   bess,
+  bessLoading = false,
   weather,
   bessCap,
   onBessCapChange,
@@ -60,7 +62,7 @@ export function TradingDeskTab({
   }
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 transition-opacity ${bessLoading ? "opacity-65" : "opacity-100"}`}>
       {/* BESS KPI Row */}
       {mlCard && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -68,7 +70,8 @@ export function TradingDeskTab({
             <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
               <span>Netto P&amp;L ({bess.days_simulated}T)</span>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px]">
-                <Cpu className="h-2.5 w-2.5" /> HiGHS LP
+                <Cpu className={`h-2.5 w-2.5 ${bessLoading ? "animate-spin" : ""}`} />
+                {bessLoading ? "LP rechnet…" : "HiGHS LP"}
               </span>
             </div>
             <div className="mt-1.5 text-2xl font-bold text-white tabular-nums sm:text-3xl">

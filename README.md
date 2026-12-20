@@ -6,6 +6,8 @@
 
 Mit einem einzigen Befehl (`docker compose up --build`) starten drei isolierte Container (**PostgreSQL 16**, **FastAPI + PyTorch/HiGHS-Backend**, **React + TypeScript Frontend**), ziehen automatisch echte stündliche deutsche Stromdaten von der Bundesnetzagentur (**SMARD API**), Live-Wetterdaten (**Open-Meteo**) sowie historische Kurse von 5 deutschen Energie-/Industrie-Aktien (**RWE, E.ON, Nordex, SMA Solar, BASF**) und stellen sie interaktiv gegenüber.
 
+![GridPulse Arena Live-Walkthrough](docs/screenshots/gridpulse_demo.gif)
+
 ---
 
 ## Was die Anwendung zeigt
@@ -23,9 +25,9 @@ Chronologischer 75/25-Split über **6 Monate Live-SMARD-Historie (~4.360 Stunden
 Optimiert einen **10 MW / 20 MWh LFP-Batteriespeicher** mathematisch exakt via **Linear Programming (`scipy.optimize.linprog` / HiGHS)** unter realen physikalischen Grenzen (`SoC 10–90 %`, symmetrischer Wirkungsgrad $\eta = \sqrt{0{,}88}$, `8 €/MWh` LFP-Degradation, einstellbare Gebühren, max. `1,5` Zyklen/Tag & End-of-Day-SoC-Neutralität) in einem **Expanding Walk-Forward Backtest** ohne Look-Ahead:
 - **ML-Prognose + HiGHS LP-Bot (77 echte EPEX-Tage):** **+90.828 € Netto-P&L** (`43,1 k€/MW/Jahr` · `Brutto 110.121 € − Fee 6.717 € − LFP 12.576 €`) · **69,8 % Capture Rate** · **VaR 95 %: -83,33 €** · **98,3 Zyklen** (vs. Regel-Bot `30,8 k€/MW/Jahr`, `49,9 %` Capture, `115,5` Zyklen)
 - **Interaktive Desk-Tools:** Live-Umschalter für Speicher (`10/20/40 MWh`), Gebühr (`0/2/5 €`), LFP-Degradation (`0/8/12 €`) & Zyklen-Cap (`1.0/1.5/2.0/Tag`) + **Sortino/Sharpe (365T)** + **1-Klick CSV-Export** des 24h-LP-Fahrplans.
-- **Fester Zeitplan-Bot (identische LP-Physik):** +9.965,98 € P&L · 27,8 % Capture Rate · VaR 95 %: -371,15 € · 30,0 Zyklen
+- **Fester Zeitplan-Bot (77 Tage, identische LP-Physik):** **+65.006,71 € P&L** (`30,8 k€/MW/Jahr`) · 49,9 % Capture Rate · VaR 95 %: -371,15 € · Max DD: -861,91 € · 115,5 Zyklen
 - **24h HiGHS LP-Dispatch & Ladezustand (SoC %):** Synchronisierter Stunden-Chart zeigt Laden im Preistal, Entladen im Abendpeak und Rückkehr auf den Start-SoC.
-- **Open-Meteo Live-Wetter-Ablation:** Echte stündliche DE-Wetterdaten (`Temp`, `Wind 100m`, `Solar`, `Residuallast`) verbessern den Last-MAE im A/B-Test von `2,158 GW` auf `2,069 GW` (**`+4,11 %`**).
+- **Open-Meteo Live-Wetter-Ablation:** Live-A/B-Check im UI (`Temp`, `Wind 100m`, `Solar`, `Residuallast`), der ehrlich zeigt, ob ein einzelner Wetter-Punkt im aktuellen Zeitraum den HGB-Fehler senkt – während das 4-Regionen D-1-Wetter im PyTorch ResNet den 12M-Walk-Forward deutlich verbessert (`3,23 %` vs. SMARD `4,00 %`).
 
 ![Trading Desk BESS HiGHS LP und 24h Dispatch](docs/screenshots/08_trading_desk_bess.png)
 ![Strategie-Scorecards und Open-Meteo Wetter-Ablation](docs/screenshots/08b_trading_desk_scorecards.png)

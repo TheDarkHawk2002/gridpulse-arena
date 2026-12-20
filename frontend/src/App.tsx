@@ -23,8 +23,23 @@ import { StocksTab } from "./components/StocksTab";
 import { TradingDeskTab } from "./components/TradingDeskTab";
 import { PRESET_QUESTIONS, type TabId } from "./utils/format";
 
+const VALID_TABS: TabId[] = ["arena", "trading", "stocks", "agent", "anomalies", "csv"];
+
+function readInitialTab(): TabId {
+  const hash = window.location.hash.replace(/^#/, "") as TabId;
+  return VALID_TABS.includes(hash) ? hash : "arena";
+}
+
+function TabSkeleton({ label }: { label: string }) {
+  return (
+    <div className="animate-pulse rounded-2xl border border-slate-800 bg-slate-900/70 p-10 text-center text-xs text-slate-400">
+      {label}
+    </div>
+  );
+}
+
 export default function App() {
-  const [tab, setTab] = useState<TabId>("arena");
+  const [tab, setTab] = useState<TabId>(readInitialTab);
   const [hours, setHours] = useState<number>(96);
   const [showAllModels, setShowAllModels] = useState<boolean>(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -41,6 +56,7 @@ export default function App() {
   const [bessDeg, setBessDeg] = useState<number>(8);
   const [bessCycles, setBessCycles] = useState<number>(1.5);
   const [bess, setBess] = useState<BessSimulationResponse | null>(null);
+  const [bessLoading, setBessLoading] = useState<boolean>(false);
   const [weather, setWeather] = useState<WeatherAblationResponse | null>(null);
   const [ops, setOps] = useState<OpsStatusResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -48,29 +64,46 @@ export default function App() {
   const [agentLoading, setAgentLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadAll(selectedHours = hours) {
-    setLoading(true);
+  function selectTab(nextTab: TabId) {
+    setTab(nextTab);
     setError(null);
-    try {
-      const [h, a, an, st] = await Promise.all([
-        api.health(),
-        api.arenaCompare(selectedHours),
-        api.anomalies(60),
-        api.stocksImpact(),
-      ]);
-      setHealth(h);
-      setArena(a);
-      setAnomalies(an);
-      setStockImpact(st);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Backend nicht erreichbar");
-    } finally {
-      setLoading(false);
+    if (window.location.hash !== `#${nextTab}`) {
+      window.history.replaceState(null, "", `#${nextTab}`);
     }
   }
 
   useEffect(() => {
-    void loadAll(hours);
+    const onHashChange = () => setTab(readInitialTab());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  async function loadAll(selectedHours = hours) {
+    setLoading(true);
+    setError(null);
+    const results = await Promise.allSettled([
+      api.health().then((h) => setHealth(h)),
+      api.arenaCompare(selectedHours).then((a) => setArena(a)),
+      api.anomalies(60).then((an) => setAnomalies(an)),
+      api.stocksImpact().then((st) => setStockImpact(st)),
+    ]);
+    const rejected = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (rejected) {
+      setError(rejected.reason instanceof Error ? rejected.reason.message : "Backend nicht erreichbar");
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    void loadAll(96);
+  }, []);
+
+  useEffect(() => {
+    if (!arena) return;
+    void api
+      .arenaCompare(hours)
+      .then(setArena)
+      .catch((e) => setError(e instanceof Error ? e.message : "Prognose-Daten fehlgeschlagen"));
   }, [hours]);
 
   useEffect(() => {
@@ -78,10 +111,22 @@ export default function App() {
   }, [selectedTicker, health?.stock_rows]);
 
   useEffect(() => {
+    let active = true;
+    setBessLoading(true);
     void api
       .tradingBess(bessCap, bessFee, bessDeg, bessCycles)
-      .then(setBess)
-      .catch(() => setBess(null));
+      .then((res) => {
+        if (active) setBess(res);
+      })
+      .catch(() => {
+        if (active) setBess(null);
+      })
+      .finally(() => {
+        if (active) setBessLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [bessCap, bessFee, bessDeg, bessCycles, health?.energy_rows]);
 
   useEffect(() => {
@@ -135,10 +180,7 @@ export default function App() {
       <EnergyBackdrop />
       <Header
         tab={tab}
-        onTabChange={(nextTab) => {
-          setTab(nextTab);
-          setError(null);
-        }}
+        onTabChange={selectTab}
         anomalyCount={anomalies.length}
         syncing={syncing}
         onSync={() => void handleSync()}
@@ -156,14 +198,10 @@ export default function App() {
           scorecards={arena?.scorecards}
           health={health}
           bess={bess}
-          onJumpToTrading={() => setTab("trading")}
+          onJumpToTrading={() => selectTab("trading")}
         />
 
-        {loading && !arena && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-12 text-center text-sm text-slate-400">
-            Lade Live-Daten...
-          </div>
-        )}
+        {loading && !arena && <TabSkeleton label="Lade Live-Daten..." />}
 
         {tab === "arena" && arena && (
           <ArenaTab
@@ -175,29 +213,36 @@ export default function App() {
           />
         )}
 
-        {tab === "trading" && bess && (
-          <TradingDeskTab
-            bess={bess}
-            weather={weather}
-            bessCap={bessCap}
-            onBessCapChange={setBessCap}
-            bessFee={bessFee}
-            onBessFeeChange={setBessFee}
-            bessDeg={bessDeg}
-            onBessDegChange={setBessDeg}
-            bessCycles={bessCycles}
-            onBessCyclesChange={setBessCycles}
-          />
-        )}
+        {tab === "trading" &&
+          (bess ? (
+            <TradingDeskTab
+              bess={bess}
+              bessLoading={bessLoading}
+              weather={weather}
+              bessCap={bessCap}
+              onBessCapChange={setBessCap}
+              bessFee={bessFee}
+              onBessFeeChange={setBessFee}
+              bessDeg={bessDeg}
+              onBessDegChange={setBessDeg}
+              bessCycles={bessCycles}
+              onBessCyclesChange={setBessCycles}
+            />
+          ) : (
+            <TabSkeleton label="Optimiere HiGHS-LP Batteriespeicher…" />
+          ))}
 
-        {tab === "stocks" && stockImpact && (
-          <StocksTab
-            stockImpact={stockImpact}
-            selectedTicker={selectedTicker}
-            onSelectTicker={setSelectedTicker}
-            stockSeries={stockSeries}
-          />
-        )}
+        {tab === "stocks" &&
+          (stockImpact ? (
+            <StocksTab
+              stockImpact={stockImpact}
+              selectedTicker={selectedTicker}
+              onSelectTicker={setSelectedTicker}
+              stockSeries={stockSeries}
+            />
+          ) : (
+            <TabSkeleton label="Lade Energie-Aktien Event-Study…" />
+          ))}
 
         {tab === "agent" && (
           <AgentTab
