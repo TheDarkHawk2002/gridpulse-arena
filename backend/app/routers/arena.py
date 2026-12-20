@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.cache import BoundedLRUCache
 from app.db import get_db
 from app.ml.forecasting import compute_scorecards_from_db, forecast_next_24h
 from app.ml.stock_impact import compute_stock_event_study
@@ -30,6 +31,7 @@ from app.schemas import (
 router = APIRouter()
 
 _DAY_LABELS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+_HEATMAP_CACHE: BoundedLRUCache[tuple, list[PriceHeatmapCell]] = BoundedLRUCache(maxsize=4)
 
 
 def _build_energy_mix(rows: list[EnergyHourly]) -> EnergyMixSnapshot | None:
@@ -55,27 +57,34 @@ def _build_energy_mix(rows: list[EnergyHourly]) -> EnergyMixSnapshot | None:
 
 
 def _build_price_heatmap(db: Session) -> list[PriceHeatmapCell]:
-    all_rows = db.execute(select(EnergyHourly).order_by(EnergyHourly.ts_utc.asc())).scalars().all()
-    if not all_rows:
+    cnt, max_ts = db.execute(select(func.count(EnergyHourly.ts_utc), func.max(EnergyHourly.ts_utc))).one()
+    cache_key = (int(cnt or 0), str(max_ts))
+    cached = _HEATMAP_CACHE.get_item(cache_key)
+    if cached is not None:
+        return cached
+
+    rows = db.execute(
+        select(EnergyHourly.ts_utc, EnergyHourly.price_eur_mwh, EnergyHourly.load_mwh).where(
+            EnergyHourly.price_eur_mwh.is_not(None), EnergyHourly.load_mwh.is_not(None)
+        )
+    ).all()
+    if not rows:
         return []
     df = pd.DataFrame(
         [
             {
-                "ts_utc": r.ts_utc.replace(tzinfo=timezone.utc) if r.ts_utc.tzinfo is None else r.ts_utc,
-                "price": r.price_eur_mwh,
-                "load": r.load_mwh,
+                "ts_utc": ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts,
+                "price": price,
+                "load": load,
             }
-            for r in all_rows
-            if r.price_eur_mwh is not None and r.load_mwh is not None
+            for ts, price, load in rows
         ]
     )
-    if df.empty:
-        return []
     berlin = pd.to_datetime(df["ts_utc"], utc=True).dt.tz_convert("Europe/Berlin")
     df["dow"] = berlin.dt.dayofweek
     df["hour"] = berlin.dt.hour
     grp = df.groupby(["dow", "hour"], as_index=False).agg(price=("price", "mean"), load=("load", "mean"))
-    return [
+    cells = [
         PriceHeatmapCell(
             day_idx=int(row["dow"]),
             day_label=_DAY_LABELS[int(row["dow"])],
@@ -85,6 +94,8 @@ def _build_price_heatmap(db: Session) -> list[PriceHeatmapCell]:
         )
         for _, row in grp.iterrows()
     ]
+    _HEATMAP_CACHE.set_item(cache_key, cells)
+    return cells
 
 
 @router.get("/api/arena/compare", response_model=ArenaCompareResponse, tags=["ML Arena"])

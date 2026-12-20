@@ -80,16 +80,28 @@ export function TradingDeskTab({
           </div>
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Capture Rate</div>
-            <div className="mt-1.5 text-2xl font-bold text-emerald-300 tabular-nums sm:text-3xl">
-              {mlCard.capture_rate_pct} %
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Ertrag / Capture
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">Win-Rate {mlCard.win_days_pct} %</div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-emerald-300 tabular-nums sm:text-3xl">
+                {mlCard.annualized_keur_per_mw} k€
+              </span>
+              <span className="text-[11px] text-slate-400">/MW/J</span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-400">
+              Capture {mlCard.capture_rate_pct}% · Win {mlCard.win_days_pct}%
+            </div>
           </div>
 
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Sharpe (ann.)</div>
-            <div className="mt-1.5 text-2xl font-bold text-white tabular-nums sm:text-3xl">{mlCard.sharpe_ratio}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Sharpe / Sortino (365T)
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-white tabular-nums sm:text-3xl">{mlCard.sharpe_ratio}</span>
+              <span className="font-mono text-xs text-sky-300">/ {mlCard.sortino_ratio}</span>
+            </div>
             <div className="mt-1 text-[11px] text-slate-400">
               {mlCard.cycles_used} Zyklen · Cap {bess.max_daily_cycles}/T
             </div>
@@ -270,6 +282,7 @@ export function TradingDeskTab({
                 <tr>
                   <th className="py-2 pr-2">Strategie</th>
                   <th className="py-2 pr-2">P&amp;L</th>
+                  <th className="py-2 pr-2">k€/MW/J</th>
                   <th className="py-2 pr-2">Capture</th>
                   <th className="py-2 pr-2">Sharpe</th>
                   <th className="py-2 pr-2">VaR 95%</th>
@@ -281,6 +294,7 @@ export function TradingDeskTab({
                   <tr key={s.strategy_id}>
                     <td className="py-2 pr-2 font-medium text-white">{s.label}</td>
                     <td className="py-2 pr-2 font-mono text-emerald-300">{s.total_pnl_eur.toLocaleString("de-DE")} €</td>
+                    <td className="py-2 pr-2 font-mono text-sky-300">{s.annualized_keur_per_mw}</td>
                     <td className="py-2 pr-2 font-mono text-slate-200">{s.capture_rate_pct}%</td>
                     <td className="py-2 pr-2 font-mono text-slate-200">{s.sharpe_ratio}</td>
                     <td className="py-2 pr-2 font-mono text-slate-300">{s.var_95_eur.toLocaleString("de-DE")} €</td>

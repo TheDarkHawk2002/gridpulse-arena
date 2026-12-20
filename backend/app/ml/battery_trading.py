@@ -19,6 +19,7 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.cache import BoundedLRUCache
 from app.etl.weather_client import fetch_germany_weather_hourly
 from app.ml.bess_lp import BessParams, solve_daily_bess_lp
 from app.ml.holidays import is_german_holiday
@@ -31,8 +32,8 @@ from app.schemas import (
     WeatherAblationResponse,
 )
 
-_BESS_CACHE: dict[tuple, BessSimulationResponse] = {}
-_WEATHER_CACHE: dict[tuple, WeatherAblationResponse] = {}
+_BESS_CACHE: BoundedLRUCache[tuple, BessSimulationResponse] = BoundedLRUCache(maxsize=32)
+_WEATHER_CACHE: BoundedLRUCache[tuple, WeatherAblationResponse] = BoundedLRUCache(maxsize=8)
 
 
 def _load_energy_price_df(db: Session) -> pd.DataFrame:
@@ -61,19 +62,30 @@ def _build_strategy_metrics(
     daily_pnls: list[float],
     total_cycles: float,
     perfect_pnl: float,
+    power_mw: float,
     gross_pnl: float = 0.0,
     fee_cost: float = 0.0,
     deg_cost: float = 0.0,
 ) -> BessStrategyScorecard:
     arr = np.array(daily_pnls, dtype=float)
     total_pnl = float(np.sum(arr))
+    n_days = max(1, len(arr))
     cum = np.cumsum(arr)
     peak = np.maximum.accumulate(np.insert(cum, 0, 0.0))[1:]
     drawdowns = peak - cum
     max_dd = float(np.max(drawdowns)) if len(drawdowns) > 0 else 0.0
 
+    # EPEX Spot trades 365 days/year (incl. weekends & holidays!)
     std = float(np.std(arr, ddof=1)) if len(arr) > 1 else 0.0
-    sharpe = (float(np.mean(arr)) / std * math.sqrt(252.0)) if std > 1e-6 else 0.0
+    sharpe = (float(np.mean(arr)) / std * math.sqrt(365.0)) if std > 1e-6 else 0.0
+    # Sortino ratio penalizes only downside volatility (ideal for asymmetric BESS arbitrage!)
+    downside = np.minimum(arr, 0.0)
+    down_rms = float(np.sqrt(np.mean(downside**2))) if len(arr) > 0 else 0.0
+    sortino = (float(np.mean(arr)) / down_rms * math.sqrt(365.0)) if down_rms > 1e-6 else sharpe
+
+    # Industry-standard BESS revenue KPI: kEUR / MW / year
+    ann_keur_per_mw = (total_pnl / n_days * 365.0) / (max(power_mw, 0.1) * 1000.0)
+
     win_days = float(np.mean(arr > 0) * 100.0) if len(arr) > 0 else 0.0
     capture = (total_pnl / perfect_pnl * 100.0) if perfect_pnl > 1e-6 else 0.0
 
@@ -89,8 +101,10 @@ def _build_strategy_metrics(
         gross_pnl_eur=round(gross_pnl, 2),
         fee_cost_eur=round(fee_cost, 2),
         degradation_cost_eur=round(deg_cost, 2),
+        annualized_keur_per_mw=round(ann_keur_per_mw, 1),
         capture_rate_pct=round(capture, 1),
         sharpe_ratio=round(sharpe, 2),
+        sortino_ratio=round(min(99.9, sortino), 2),
         max_drawdown_eur=round(max_dd, 2),
         var_95_eur=round(var_95, 2),
         cvar_95_eur=round(cvar_95, 2),
@@ -136,8 +150,9 @@ def run_bess_simulation(
         degradation_eur_mwh,
         max_daily_cycles,
     )
-    if cache_key in _BESS_CACHE:
-        return _BESS_CACHE[cache_key]
+    cached = _BESS_CACHE.get_item(cache_key)
+    if cached is not None:
+        return cached
 
     params = BessParams(
         capacity_mwh=capacity_mwh,
@@ -284,9 +299,9 @@ def run_bess_simulation(
 
     perfect_total = float(sum(pnls_opt))
     scorecards = [
-        _build_strategy_metrics("ml_bot", "ML-Prognose + HiGHS LP", pnls_ml, cyc_ml, perfect_total, gross_ml, fee_ml, deg_ml),
-        _build_strategy_metrics("rule_bot", "Fester Zeitplan (Regel)", pnls_rule, cyc_rule, perfect_total, gross_rule, fee_rule, deg_rule),
-        _build_strategy_metrics("perfect_foresight", "Perfect Foresight (Optimum)", pnls_opt, cyc_opt, perfect_total, gross_opt, fee_opt, deg_opt),
+        _build_strategy_metrics("ml_bot", "ML-Prognose + HiGHS LP", pnls_ml, cyc_ml, perfect_total, power_mw, gross_ml, fee_ml, deg_ml),
+        _build_strategy_metrics("rule_bot", "Fester Zeitplan (Regel)", pnls_rule, cyc_rule, perfect_total, power_mw, gross_rule, fee_rule, deg_rule),
+        _build_strategy_metrics("perfect_foresight", "Perfect Foresight (Optimum)", pnls_opt, cyc_opt, perfect_total, power_mw, gross_opt, fee_opt, deg_opt),
     ]
 
     result = BessSimulationResponse(
@@ -303,7 +318,7 @@ def run_bess_simulation(
         daily_pnl=daily_points,
         latest_day_dispatch=latest_dispatch,
     )
-    _BESS_CACHE[cache_key] = result
+    _BESS_CACHE.set_item(cache_key, result)
     return result
 
 
@@ -324,8 +339,9 @@ def compute_weather_ablation(db: Session, allow_fallback: bool = True) -> Weathe
         )
 
     cache_key = (len(raw), str(raw["ts_utc"].max()))
-    if cache_key in _WEATHER_CACHE:
-        return _WEATHER_CACHE[cache_key]
+    cached_w = _WEATHER_CACHE.get_item(cache_key)
+    if cached_w is not None:
+        return cached_w
 
     w_df, w_source = fetch_germany_weather_hourly(past_days=60, allow_fallback=allow_fallback)
     raw["ts_utc"] = pd.to_datetime(raw["ts_utc"], utc=True)
@@ -385,5 +401,5 @@ def compute_weather_ablation(db: Session, allow_fallback: bool = True) -> Weathe
         improvement_pct=round(impr, 2),
         samples=len(te),
     )
-    _WEATHER_CACHE[cache_key] = res
+    _WEATHER_CACHE.set_item(cache_key, res)
     return res

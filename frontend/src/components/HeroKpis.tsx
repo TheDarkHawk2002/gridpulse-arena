@@ -134,8 +134,8 @@ export function HeroKpis({ kp, scorecards, health, bess, onJumpToTrading }: Hero
           </span>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-          <span>Capture {mlBess ? `${mlBess.capture_rate_pct} %` : "–"}</span>
-          <span className="font-mono text-sky-300">Sharpe {mlBess ? mlBess.sharpe_ratio : "–"}</span>
+          <span>{mlBess ? `${mlBess.annualized_keur_per_mw} k€/MW/J` : "–"}</span>
+          <span className="font-mono text-sky-300">Capture {mlBess ? `${mlBess.capture_rate_pct}%` : "–"}</span>
         </div>
       </button>
     </section>

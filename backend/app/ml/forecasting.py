@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
@@ -11,6 +12,7 @@ from sklearn.preprocessing import StandardScaler
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.cache import BoundedLRUCache
 from app.etl.weather_client import fetch_germany_4region_weather_forecast
 from app.ml.holidays import is_german_bridge_day, is_german_holiday
 from app.ml.pytorch_model import PyTorchResidualForecaster
@@ -56,7 +58,26 @@ FEATURE_COLS = [
 ]
 
 
-_FORECAST_CACHE: dict[tuple, tuple[list[FutureForecastPoint], KeyPredictions | None]] = {}
+_FORECAST_CACHE: BoundedLRUCache[tuple, tuple[list[FutureForecastPoint], KeyPredictions | None]] = BoundedLRUCache(
+    maxsize=16
+)
+
+
+def _diebold_mariano_pvalue(e_model: np.ndarray, e_bench: np.ndarray, h: int = 24) -> float | None:
+    """Two-sided Diebold-Mariano p-value on |e_model| - |e_bench| with Newey-West HAC variance."""
+    if len(e_model) < 48 or len(e_model) != len(e_bench):
+        return None
+    d = np.abs(e_model) - np.abs(e_bench)
+    n = len(d)
+    d_bar = float(np.mean(d))
+    dc = d - d_bar
+    var = float(np.dot(dc, dc) / n)
+    for k in range(1, min(h, n - 1) + 1):
+        w = 1.0 - k / (h + 1.0)
+        var += 2.0 * w * float(np.dot(dc[k:], dc[:-k]) / n)
+    se = math.sqrt(max(var / n, 1e-12))
+    dm_stat = d_bar / se
+    return round(float(2.0 * (1.0 - norm.cdf(abs(dm_stat)))), 4)
 
 
 def _seasonal_baseline(df: pd.DataFrame) -> np.ndarray:
@@ -279,8 +300,9 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
         return [], None
 
     cache_key = (len(raw_df), str(raw_df["ts_utc"].max()))
-    if cache_key in _FORECAST_CACHE:
-        return _FORECAST_CACHE[cache_key]
+    cached = _FORECAST_CACHE.get_item(cache_key)
+    if cached is not None:
+        return cached
 
     weather_fc_df, _ = fetch_germany_4region_weather_forecast(past_days=190, forecast_days=2, allow_fallback=True)
     feat_df = build_time_series_features(raw_df, weather_fc_df=weather_fc_df)
@@ -477,7 +499,7 @@ def forecast_next_24h(db: Session) -> tuple[list[FutureForecastPoint], KeyPredic
         latest_renewables_pct=latest_renew,
         grid_status=grid_status,
     )
-    _FORECAST_CACHE[cache_key] = (future_points, key_preds)
+    _FORECAST_CACHE.set_item(cache_key, (future_points, key_preds))
     return future_points, key_preds
 
 
@@ -514,13 +536,21 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
             official_pairs.append((float(act), float(off)))
 
     official_mae: float | None = None
+    official_err_by_ts: dict = {}
     cards: list[ModelScorecard] = []
 
     if official_pairs:
         act_arr = np.array([p[0] for p in official_pairs])
         off_arr = np.array([p[1] for p in official_pairs])
         mae, rmse, mape, r2 = compute_metrics(act_arr, off_arr)
+        p95 = round(float(np.percentile(np.abs(act_arr - off_arr), 95)), 2)
         official_mae = mae
+        for ts in test_ts:
+            key = ts.replace(tzinfo=timezone.utc) if getattr(ts, "tzinfo", None) is None else ts
+            off = energy_map.get(key)
+            act = actual_by_ts.get(ts)
+            if off is not None and act is not None:
+                official_err_by_ts[ts] = float(act) - float(off)
         cards.append(
             ModelScorecard(
                 model_name="official_smard",
@@ -528,9 +558,11 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
                 mae_mwh=mae,
                 rmse_mwh=rmse,
                 mape_pct=mape,
+                p95_error_mwh=p95,
                 r2_score=r2,
                 samples=len(official_pairs),
                 beats_official_pct=0.0,
+                dm_p_value_vs_official=None,
             )
         )
 
@@ -543,13 +575,24 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
     }
 
     for model_name in ["ml_ensemble", "ml_pytorch_mlp", "ml_hgb", "ml_ridge", "naive_24h"]:
-        sub = pred_df[pred_df["model_name"] == model_name].dropna(subset=["actual", "predicted"])
+        sub = pred_df[pred_df["model_name"] == model_name].dropna(subset=["actual", "predicted"]).sort_values("ts_utc")
         if sub.empty:
             continue
-        mae, rmse, mape, r2 = compute_metrics(sub["actual"].values, sub["predicted"].values)
+        act_vals = sub["actual"].values
+        pred_vals = sub["predicted"].values
+        mae, rmse, mape, r2 = compute_metrics(act_vals, pred_vals)
+        p95 = round(float(np.percentile(np.abs(act_vals - pred_vals), 95)), 2)
         beats = None
         if official_mae and official_mae > 0:
             beats = round((official_mae - mae) / official_mae * 100.0, 2)
+        # Aligned Diebold-Mariano p-value against official SMARD forecast
+        aligned_m_err = []
+        aligned_o_err = []
+        for ts_val, a_val, p_val in zip(sub["ts_utc"], act_vals, pred_vals):
+            if ts_val in official_err_by_ts:
+                aligned_m_err.append(float(a_val) - float(p_val))
+                aligned_o_err.append(official_err_by_ts[ts_val])
+        dm_p = _diebold_mariano_pvalue(np.array(aligned_m_err), np.array(aligned_o_err), h=24)
         cards.append(
             ModelScorecard(
                 model_name=model_name,
@@ -557,9 +600,11 @@ def compute_scorecards_from_db(db: Session) -> list[ModelScorecard]:
                 mae_mwh=mae,
                 rmse_mwh=rmse,
                 mape_pct=mape,
+                p95_error_mwh=p95,
                 r2_score=r2,
                 samples=len(sub),
                 beats_official_pct=beats,
+                dm_p_value_vs_official=dm_p,
             )
         )
 

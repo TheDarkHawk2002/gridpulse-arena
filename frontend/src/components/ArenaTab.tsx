@@ -172,9 +172,16 @@ export function ArenaTab({
       {/* Model Ranking + Live Energy Mix & Price */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">Modell-Ranking</h3>
-            <span className="font-mono text-[11px] text-slate-500">n = {arena.scorecards[0]?.samples ?? 0}h</span>
+            <div className="flex items-center gap-2">
+              {arena.scorecards[0]?.dm_p_value_vs_official != null && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  DM p {arena.scorecards[0].dm_p_value_vs_official < 0.001 ? "< 0.001" : `= ${arena.scorecards[0].dm_p_value_vs_official}`}
+                </span>
+              )}
+              <span className="font-mono text-[11px] text-slate-500">n = {arena.scorecards[0]?.samples ?? 0}h</span>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -183,6 +190,7 @@ export function ArenaTab({
                   <th className="py-2 pr-2">Modell</th>
                   <th className="py-2 pr-2">MAPE</th>
                   <th className="py-2 pr-2">MAE</th>
+                  <th className="py-2 pr-2">P95</th>
                   <th className="py-2">R²</th>
                 </tr>
               </thead>
@@ -196,7 +204,7 @@ export function ArenaTab({
                     <td className="py-2 pr-2">
                       <div className="flex items-center gap-2">
                         <span className="w-11 font-mono font-semibold text-white">{c.mape_pct}%</span>
-                        <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-slate-800 sm:block">
+                        <div className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-slate-800 sm:block">
                           <div
                             className={`h-full rounded-full ${idx <= 1 ? "bg-emerald-400" : idx <= 3 ? "bg-sky-400" : "bg-slate-500"}`}
                             style={{ width: `${Math.min(100, (c.mape_pct / maxMape) * 100)}%` }}
@@ -205,6 +213,7 @@ export function ArenaTab({
                       </div>
                     </td>
                     <td className="py-2 pr-2 font-mono text-slate-300">{(c.mae_mwh / 1000).toFixed(2)} GW</td>
+                    <td className="py-2 pr-2 font-mono text-amber-300/90">{(c.p95_error_mwh / 1000).toFixed(2)} GW</td>
                     <td className="py-2 font-mono text-emerald-300">{c.r2_score}</td>
                   </tr>
                 ))}

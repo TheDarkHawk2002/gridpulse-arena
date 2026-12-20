@@ -21,8 +21,8 @@ Chronologischer 75/25-Split über **6 Monate Live-SMARD-Historie (~4.360 Stunden
 
 ### 2. Energy Trading Desk: HiGHS-LP Batteriespeicher-Arbitrage (BESS) & Open-Meteo Wetter-Ablation
 Optimiert einen **10 MW / 20 MWh LFP-Batteriespeicher** mathematisch exakt via **Linear Programming (`scipy.optimize.linprog` / HiGHS)** unter realen physikalischen Grenzen (`SoC 10–90 %`, symmetrischer Wirkungsgrad $\eta = \sqrt{0{,}88}$, `8 €/MWh` LFP-Degradation, einstellbare Gebühren, max. `1,5` Zyklen/Tag & End-of-Day-SoC-Neutralität) in einem **Expanding Walk-Forward Backtest** ohne Look-Ahead:
-- **ML-Prognose + HiGHS LP-Bot (20 echte EPEX-Tage):** **+21.813,71 € Netto-P&L** (`Brutto 25.439,82 € − Fee 1.262,44 € − LFP 2.363,64 €`) · **60,9 % Capture Rate** · **Sharpe 7,51** · **VaR 95 %: -98,33 €** · **18,5 Zyklen**
-- **Interaktive Desk-Tools:** Live-Umschalter für Speicher (`10/20/40 MWh`), Gebühr (`0/2/5 €`), LFP-Degradation (`0/8/12 €`) & Zyklen-Cap (`1.0/1.5/2.0/Tag`) + **1-Klick CSV-Export** des 24h-LP-Fahrplans.
+- **ML-Prognose + HiGHS LP-Bot (77 echte EPEX-Tage):** **+90.828 € Netto-P&L** (`43,1 k€/MW/Jahr` · `Brutto 110.121 € − Fee 6.717 € − LFP 12.576 €`) · **69,8 % Capture Rate** · **VaR 95 %: -83,33 €** · **98,3 Zyklen** (vs. Regel-Bot `30,8 k€/MW/Jahr`, `49,9 %` Capture, `115,5` Zyklen)
+- **Interaktive Desk-Tools:** Live-Umschalter für Speicher (`10/20/40 MWh`), Gebühr (`0/2/5 €`), LFP-Degradation (`0/8/12 €`) & Zyklen-Cap (`1.0/1.5/2.0/Tag`) + **Sortino/Sharpe (365T)** + **1-Klick CSV-Export** des 24h-LP-Fahrplans.
 - **Fester Zeitplan-Bot (identische LP-Physik):** +9.965,98 € P&L · 27,8 % Capture Rate · VaR 95 %: -371,15 € · 30,0 Zyklen
 - **24h HiGHS LP-Dispatch & Ladezustand (SoC %):** Synchronisierter Stunden-Chart zeigt Laden im Preistal, Entladen im Abendpeak und Rückkehr auf den Start-SoC.
 - **Open-Meteo Live-Wetter-Ablation:** Echte stündliche DE-Wetterdaten (`Temp`, `Wind 100m`, `Solar`, `Residuallast`) verbessern den Last-MAE im A/B-Test von `2,158 GW` auf `2,069 GW` (**`+4,11 %`**).
@@ -59,7 +59,7 @@ Live-Überwachung von **SMARD Feed-Freshness**, **Daten-Vollständigkeit (`100 %
 - **Backend, ML, Optimization & Deep Learning:** Python 3.11, FastAPI (modulare `APIRouter`: `ops`, `arena`, `trading`), Pydantic v2, SQLAlchemy 2.0, **PyTorch (`GridLoadMLP`)**, **SciPy HiGHS LP (`bess_lp.py`)**, `scikit-learn`, `pandas`, `NumPy`, `httpx`, `yfinance`
 - **KI-Engineering:** Read-Only Tool-Calling, Structured Outputs, Kosten-/Latenz-Tracking, automatisierte Anti-Halluzinations-Evals (`backend/tests/test_agent_evals.py`), `AGENTS.md`
 - **Frontend:** React 18, TypeScript, Vite (`manualChunks` Code-Splitting, 0 Build-Warnungen, 44,6 kB App-Chunk), Tailwind CSS, Recharts, 8 modulare Komponenten, Nginx
-- **Qualitätssicherung:** **19 `pytest`-Tests** (inkl. Wide-&-Deep-ResNet-Skip-Gradienten & Checkpoints, HiGHS-LP-Physik, DE-Feiertage, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, `ruff` Linter, TypeScript Strict Check
+- **Qualitätssicherung & Hardening:** **21 `pytest`-Tests** (inkl. Bulk-UPSERT, `BoundedLRUCache`, `X-Process-Time-Ms`, Wide-&-Deep-ResNet, HiGHS-LP-Physik, DE-Feiertage, `/metrics`, Drift & KI-Evals), **5 Playwright E2E-Browser-Tests (`e2e/`)**, konfigurierbares CORS, `ruff` Linter, TypeScript Strict Check
 - **Architektur-Entscheidungen:** 7 ADRs in [`docs/decisions/`](docs/decisions/)
 
 ---

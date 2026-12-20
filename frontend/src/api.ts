@@ -30,9 +30,11 @@ export interface ModelScorecard {
   mae_mwh: number;
   rmse_mwh: number;
   mape_pct: number;
+  p95_error_mwh: number;
   r2_score: number;
   samples: number;
   beats_official_pct: number | null;
+  dm_p_value_vs_official: number | null;
 }
 
 export interface FutureForecastPoint {
@@ -173,8 +175,10 @@ export interface BessStrategyScorecard {
   gross_pnl_eur: number;
   fee_cost_eur: number;
   degradation_cost_eur: number;
+  annualized_keur_per_mw: number;
   capture_rate_pct: number;
   sharpe_ratio: number;
+  sortino_ratio: number;
   max_drawdown_eur: number;
   var_95_eur: number;
   cvar_95_eur: number;

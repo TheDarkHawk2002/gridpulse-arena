@@ -44,9 +44,11 @@ class ModelScorecard(BaseModel):
     mae_mwh: float
     rmse_mwh: float
     mape_pct: float
+    p95_error_mwh: float = 0.0
     r2_score: float = 0.0
     samples: int
     beats_official_pct: float | None = None
+    dm_p_value_vs_official: float | None = None
 
 
 class FutureForecastPoint(BaseModel):
@@ -190,8 +192,10 @@ class BessStrategyScorecard(BaseModel):
     gross_pnl_eur: float = 0.0
     fee_cost_eur: float = 0.0
     degradation_cost_eur: float = 0.0
+    annualized_keur_per_mw: float = 0.0
     capture_rate_pct: float
     sharpe_ratio: float
+    sortino_ratio: float = 0.0
     max_drawdown_eur: float
     var_95_eur: float = 0.0
     cvar_95_eur: float = 0.0
