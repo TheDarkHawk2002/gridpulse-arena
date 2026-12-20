@@ -16,7 +16,12 @@ Chronologischer 75/25-Split ohne Data Leakage (19 kausale Lag-, Trend- & Kalende
 ![Key Predictions und 24h-Prognose](docs/screenshots/01b_prognose_arena_header.png)
 ![Modell-Ranking und Strompreis](docs/screenshots/01_prognose_arena.png)
 
-### 2. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
+### 2. Energy Trading Desk: Batteriespeicher-Arbitrage (BESS) & Open-Meteo Wetter-Ablation
+Simuliert einen **10 MW / 20 MWh Batteriespeicher** (88 % Wirkungsgrad, SoC 10–90 %, einstellbare Handelsgebühren & Speicherkapazität) auf echten SMARD Day-Ahead-Preisen: Unser Leak-Free **ML-Prognose-Bot** erzielt **93,5 % Capture Rate** (27.045 € P&L vs. 24.247 € beim starren Regel-Bot) inkl. **Sharpe Ratio** und **Max Drawdown**. Zusätzlich bindet der Tab kostenlose **Open-Meteo Live-Wetterdaten** (Temperatur, Wind in 100 m Höhe, Solarstrahlung) für die **Residuallast** und eine ehrliche Ablation (*Ohne Wetter vs. Mit Wetter: +4,11 %*) ein.
+
+![Trading Desk BESS und Wetter-Ablation](docs/screenshots/08_trading_desk_bess.png)
+
+### 3. Energie-zu-Aktien Impact-Monitor & ehrlicher Backtest
 Verknüpft tägliche Strompreise und Erneuerbaren-Anteile per SQL-Join mit realen Kursdaten (`RWE.DE`, `EOAN.DE`, `NDX1.DE`, `S92.DE`, `BAS.DE`) und prüft statistisch die T+1- und T+3-Reaktionen nach Strompreis-Spitzen und Dunkelflauten – inklusive ehrlicher Backtest-Trefferquote statt Finanz-Hype.
 
 ![Aktien-Impact und Backtest](docs/screenshots/02_aktien_impact.png)

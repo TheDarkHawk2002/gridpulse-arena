@@ -3,7 +3,9 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  BatteryCharging,
   Bot,
+  CloudSun,
   RefreshCw,
   Sparkles,
   TrendingUp,
@@ -28,13 +30,15 @@ import {
   type AgentReport,
   type AnomalyItem,
   type ArenaCompareResponse,
+  type BessSimulationResponse,
   type CsvAnalysisResponse,
   type HealthResponse,
   type StockImpactResponse,
   type StockSeriesPoint,
+  type WeatherAblationResponse,
 } from "./api";
 
-type TabId = "arena" | "stocks" | "agent" | "anomalies" | "csv";
+type TabId = "arena" | "trading" | "stocks" | "agent" | "anomalies" | "csv";
 
 const PRESET_QUESTIONS = [
   "Aktuelle Strompreis-Anomalien, ML-Vergleich & Aktien-Einschaetzung",
@@ -66,6 +70,10 @@ export default function App() {
   const [agentQuestion, setAgentQuestion] = useState<string>(PRESET_QUESTIONS[0]);
   const [agentReport, setAgentReport] = useState<AgentReport | null>(null);
   const [csvResult, setCsvResult] = useState<CsvAnalysisResponse | null>(null);
+  const [bessCap, setBessCap] = useState<number>(20);
+  const [bessFee, setBessFee] = useState<number>(2);
+  const [bess, setBess] = useState<BessSimulationResponse | null>(null);
+  const [weather, setWeather] = useState<WeatherAblationResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [agentLoading, setAgentLoading] = useState<boolean>(false);
@@ -102,6 +110,20 @@ export default function App() {
       .then(setStockSeries)
       .catch(() => setStockSeries([]));
   }, [selectedTicker, health?.stock_rows]);
+
+  useEffect(() => {
+    void api
+      .tradingBess(bessCap, bessFee)
+      .then(setBess)
+      .catch(() => setBess(null));
+  }, [bessCap, bessFee, health?.energy_rows]);
+
+  useEffect(() => {
+    void api
+      .weatherAblation()
+      .then(setWeather)
+      .catch(() => setWeather(null));
+  }, [health?.energy_rows]);
 
   async function handleSync() {
     setSyncing(true);
@@ -233,6 +255,7 @@ export default function App() {
           {(
             [
               ["arena", "Prognose & 24h-Ausblick", Activity],
+              ["trading", "Trading Desk (BESS)", BatteryCharging],
               ["stocks", "Aktien-Impact", TrendingUp],
               ["agent", "KI-Agent", Bot],
               ["anomalies", `Anomalien (${anomalies.length})`, AlertTriangle],
@@ -609,7 +632,227 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 2: AKTIEN-IMPACT */}
+        {/* TAB 2: TRADING DESK (BESS P&L + WETTER-ABLATION) */}
+        {tab === "trading" && bess && (
+          <div className="space-y-6">
+            {/* BESS Key Quant Metrics */}
+            {bess.scorecards[0] && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-emerald-400">
+                    ML-Bot P&amp;L ({bess.days_simulated} Tage)
+                  </div>
+                  <div className="mt-2 text-3xl font-bold text-white">
+                    {bess.scorecards[0].total_pnl_eur.toLocaleString("de-DE")} €
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    {bess.power_mw} MW / {bess.capacity_mwh} MWh · {bess.efficiency_pct}% Wirkungsgrad
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Capture Rate (vs. Optimum)
+                  </div>
+                  <div className="mt-2 text-3xl font-bold text-emerald-300">
+                    {bess.scorecards[0].capture_rate_pct} %
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    Gewinntage: {bess.scorecards[0].win_days_pct} %
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Sharpe Ratio (ann.)
+                  </div>
+                  <div className="mt-2 text-3xl font-bold text-white">{bess.scorecards[0].sharpe_ratio}</div>
+                  <div className="mt-1 text-xs text-slate-400">Zyklen: {bess.scorecards[0].cycles_used}</div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Max Drawdown
+                  </div>
+                  <div className="mt-2 text-3xl font-bold text-amber-300">
+                    -{bess.scorecards[0].max_drawdown_eur.toLocaleString("de-DE")} €
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">Gebühr: {bess.fee_eur_mwh} €/MWh</div>
+                </div>
+              </div>
+            )}
+
+            {/* Cumulative P&L Chart + Controls */}
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    Batteriespeicher-Arbitrage: Kumulierte P&amp;L (€)
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Echte SMARD Day-Ahead-Preise · SoC 10–90 % · ML-Bot vs. Regel-Bot vs. Perfect Foresight
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-1 rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
+                    <span className="px-1.5 text-slate-400">Speicher:</span>
+                    {[10, 20, 40].map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => setBessCap(c)}
+                        className={`rounded px-2 py-0.5 font-medium ${
+                          bessCap === c ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {c} MWh
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
+                    <span className="px-1.5 text-slate-400">Gebühr:</span>
+                    {[0, 2, 5].map((f) => (
+                      <button
+                        key={f}
+                        onClick={() => setBessFee(f)}
+                        className={`rounded px-2 py-0.5 font-medium ${
+                          bessFee === f ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {f} €
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={bess.daily_pnl}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                    <XAxis dataKey="trade_date" tick={{ fill: "#94a3b8", fontSize: 11 }} minTickGap={16} />
+                    <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} unit=" €" width={68} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#0b1220",
+                        borderColor: "#334155",
+                        borderRadius: "10px",
+                        fontSize: 12,
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Line
+                      type="monotone"
+                      dataKey="perfect_cum_eur"
+                      name="Perfect Foresight (Optimum)"
+                      stroke="#94a3b8"
+                      strokeWidth={1.8}
+                      strokeDasharray="5 4"
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="ml_bot_cum_eur"
+                      name="ML-Prognose-Bot (€)"
+                      stroke="#10b981"
+                      strokeWidth={2.8}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="rule_bot_cum_eur"
+                      name="Fester Zeitplan-Bot (€)"
+                      stroke="#f59e0b"
+                      strokeWidth={2}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Strategy Table + Open-Meteo Weather Ablation */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                <h3 className="mb-3 text-sm font-semibold text-white">Strategie-Scorecards</h3>
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+                    <tr>
+                      <th className="py-2 pr-2">Strategie</th>
+                      <th className="py-2 pr-2">P&amp;L (€)</th>
+                      <th className="py-2 pr-2">Capture</th>
+                      <th className="py-2 pr-2">Sharpe</th>
+                      <th className="py-2">Max DD</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {bess.scorecards.map((s) => (
+                      <tr key={s.strategy_id}>
+                        <td className="py-2.5 pr-2 font-medium text-white">{s.label}</td>
+                        <td className="py-2.5 pr-2 font-mono text-emerald-300">
+                          {s.total_pnl_eur.toLocaleString("de-DE")} €
+                        </td>
+                        <td className="py-2.5 pr-2 font-mono text-slate-200">{s.capture_rate_pct} %</td>
+                        <td className="py-2.5 pr-2 font-mono text-slate-200">{s.sharpe_ratio}</td>
+                        <td className="py-2.5 font-mono text-amber-300">
+                          -{s.max_drawdown_eur.toLocaleString("de-DE")} €
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {weather && (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-white">
+                      <CloudSun className="h-4 w-4 text-sky-400" />
+                      Open-Meteo Wetter &amp; Residuallast (Ablation)
+                    </h3>
+                    <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-300">
+                      {weather.weather_source}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                    <div className="rounded-xl bg-slate-950 p-3">
+                      <div className="text-[10px] text-slate-500">Temp. DE</div>
+                      <div className="mt-1 font-mono text-base font-bold text-white">
+                        {weather.latest_temp_c ?? "–"} °C
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 p-3">
+                      <div className="text-[10px] text-slate-500">Wind 100m</div>
+                      <div className="mt-1 font-mono text-base font-bold text-white">
+                        {weather.latest_wind_100m_kmh ?? "–"} km/h
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 p-3">
+                      <div className="text-[10px] text-slate-500">Solar</div>
+                      <div className="mt-1 font-mono text-base font-bold text-white">
+                        {weather.latest_solar_rad_wm2 ?? "–"} W/m²
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-950 p-3">
+                      <div className="text-[10px] text-slate-500">Residuallast</div>
+                      <div className="mt-1 font-mono text-base font-bold text-amber-300">
+                        {weather.latest_residual_load_gw ?? "–"} GW
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs">
+                    <span className="text-slate-400">Ohne Wetter: {weather.mae_without_weather_gw} GW</span>
+                    <span className="text-emerald-400">Mit Wetter: {weather.mae_with_weather_gw} GW</span>
+                    <span className="font-bold text-sky-300">
+                      {weather.improvement_pct >= 0 ? `+${weather.improvement_pct}%` : `${weather.improvement_pct}%`}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: AKTIEN-IMPACT */}
         {tab === "stocks" && stockImpact && (
           <div className="space-y-6">
             <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">

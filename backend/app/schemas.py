@@ -162,3 +162,44 @@ class StockSeriesPoint(BaseModel):
     return_1d_pct: float | None
     avg_price_eur_mwh: float | None
     avg_renewable_share_pct: float | None
+
+
+class BessStrategyScorecard(BaseModel):
+    strategy_id: str
+    label: str
+    total_pnl_eur: float
+    capture_rate_pct: float
+    sharpe_ratio: float
+    max_drawdown_eur: float
+    win_days_pct: float
+    cycles_used: float
+
+
+class BessDailyPnlPoint(BaseModel):
+    trade_date: date
+    perfect_cum_eur: float
+    ml_bot_cum_eur: float
+    rule_bot_cum_eur: float
+    avg_spread_eur_mwh: float
+
+
+class BessSimulationResponse(BaseModel):
+    capacity_mwh: float
+    power_mw: float
+    efficiency_pct: float
+    fee_eur_mwh: float
+    days_simulated: int
+    scorecards: list[BessStrategyScorecard]
+    daily_pnl: list[BessDailyPnlPoint]
+
+
+class WeatherAblationResponse(BaseModel):
+    weather_source: str
+    latest_temp_c: float | None
+    latest_wind_100m_kmh: float | None
+    latest_solar_rad_wm2: float | None
+    latest_residual_load_gw: float | None
+    mae_without_weather_gw: float
+    mae_with_weather_gw: float
+    improvement_pct: float
+    samples: int

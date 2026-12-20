@@ -26,6 +26,7 @@ from app.metrics import (
     ML_BEST_MAE_MWH,
 )
 from app.ml.anomalies import detect_and_store_anomalies
+from app.ml.battery_trading import compute_weather_ablation, run_bess_simulation
 from app.ml.forecasting import compute_scorecards_from_db, forecast_next_24h, train_and_evaluate_models
 from app.ml.stock_impact import compute_stock_event_study
 from app.models import AnomalyEvent, EnergyHourly, ModelPrediction, StockDaily
@@ -34,12 +35,14 @@ from app.schemas import (
     AgentRequest,
     AnomalyItem,
     ArenaCompareResponse,
+    BessSimulationResponse,
     CsvAnalysisResponse,
     EnergyPoint,
     HealthResponse,
     StockImpactResponse,
     StockSeriesPoint,
     SyncResponse,
+    WeatherAblationResponse,
 )
 
 
@@ -280,6 +283,27 @@ def stocks_series(
             )
         )
     return out
+
+
+@app.get("/api/trading/bess", response_model=BessSimulationResponse, tags=["Trading Desk"])
+def trading_bess(
+    capacity_mwh: float = Query(default=20.0, ge=5.0, le=200.0),
+    power_mw: float = Query(default=10.0, ge=2.0, le=100.0),
+    fee_eur_mwh: float = Query(default=2.0, ge=0.0, le=20.0),
+    db: Session = Depends(get_db),
+) -> BessSimulationResponse:
+    return run_bess_simulation(
+        db=db,
+        capacity_mwh=capacity_mwh,
+        power_mw=power_mw,
+        efficiency=0.88,
+        fee_eur_mwh=fee_eur_mwh,
+    )
+
+
+@app.get("/api/weather/ablation", response_model=WeatherAblationResponse, tags=["Trading Desk"])
+def weather_ablation(db: Session = Depends(get_db)) -> WeatherAblationResponse:
+    return compute_weather_ablation(db=db, allow_fallback=True)
 
 
 @app.post("/api/agent/analyze", response_model=AgentReport, tags=["KI-Agent"])

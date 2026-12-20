@@ -147,6 +147,47 @@ export interface CsvAnalysisResponse {
   note: string;
 }
 
+export interface BessStrategyScorecard {
+  strategy_id: string;
+  label: string;
+  total_pnl_eur: number;
+  capture_rate_pct: number;
+  sharpe_ratio: number;
+  max_drawdown_eur: number;
+  win_days_pct: number;
+  cycles_used: number;
+}
+
+export interface BessDailyPnlPoint {
+  trade_date: string;
+  perfect_cum_eur: number;
+  ml_bot_cum_eur: number;
+  rule_bot_cum_eur: number;
+  avg_spread_eur_mwh: number;
+}
+
+export interface BessSimulationResponse {
+  capacity_mwh: number;
+  power_mw: number;
+  efficiency_pct: number;
+  fee_eur_mwh: number;
+  days_simulated: number;
+  scorecards: BessStrategyScorecard[];
+  daily_pnl: BessDailyPnlPoint[];
+}
+
+export interface WeatherAblationResponse {
+  weather_source: string;
+  latest_temp_c: number | null;
+  latest_wind_100m_kmh: number | null;
+  latest_solar_rad_wm2: number | null;
+  latest_residual_load_gw: number | null;
+  mae_without_weather_gw: number;
+  mae_with_weather_gw: number;
+  improvement_pct: number;
+  samples: number;
+}
+
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init);
   if (!res.ok) {
@@ -165,6 +206,11 @@ export const api = {
   stocksImpact: () => fetchJson<StockImpactResponse>("/api/stocks/impact"),
   stocksSeries: (ticker: string) =>
     fetchJson<StockSeriesPoint[]>(`/api/stocks/series?ticker=${encodeURIComponent(ticker)}`),
+  tradingBess: (capacityMwh: number, feeEurMwh: number) =>
+    fetchJson<BessSimulationResponse>(
+      `/api/trading/bess?capacity_mwh=${capacityMwh}&power_mw=${Math.round(capacityMwh / 2)}&fee_eur_mwh=${feeEurMwh}`
+    ),
+  weatherAblation: () => fetchJson<WeatherAblationResponse>("/api/weather/ablation"),
   runAgent: (question: string) =>
     fetchJson<AgentReport>("/api/agent/analyze", {
       method: "POST",

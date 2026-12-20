@@ -9,6 +9,14 @@ test.describe("GridPulse Arena End-to-End", () => {
     await expect(page.getByRole("cell", { name: /PyTorch Residual-Netz/i })).toBeVisible();
   });
 
+  test("renders Trading Desk (BESS) P&L, Sharpe & Open-Meteo Weather Ablation", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: /Trading Desk \(BESS\)/i }).click();
+    await expect(page.getByText(/Batteriespeicher-Arbitrage: Kumulierte P&L/i)).toBeVisible();
+    await expect(page.getByText("ML-Prognose-Bot (Leak-Free)")).toBeVisible();
+    await expect(page.getByText(/Open-Meteo Wetter/i)).toBeVisible();
+  });
+
   test("renders Aktien-Impact event study and switches ticker", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /Aktien-Impact/i }).click();
