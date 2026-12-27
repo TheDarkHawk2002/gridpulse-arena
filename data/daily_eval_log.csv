@@ -6,3 +6,4 @@ eval_date,hours_matched,eval_mode,our_mae_gw,our_mape_pct,smard_mae_gw,smard_map
 2026-12-24,24,live_out_of_sample,4.457,9.01,2.359,4.72,SMARD,75.96,88.3,57.45
 2026-12-25,24,live_out_of_sample,4.716,10.69,3.415,7.56,SMARD,129.05,46.9,49.72
 2026-12-26,24,live_out_of_sample,2.943,6.57,1.425,3.17,SMARD,114.89,41.3,53.78
+2026-12-27,24,live_out_of_sample,1.343,2.94,2.102,4.77,GridPulse ML,38.96,80.5,64.54
