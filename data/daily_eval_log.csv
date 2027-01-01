@@ -11,3 +11,4 @@ eval_date,hours_matched,eval_mode,our_mae_gw,our_mape_pct,smard_mae_gw,smard_map
 2026-12-29,24,live_out_of_sample,1.854,3.66,4.428,8.77,GridPulse ML,35.59,0.0,56.29
 2026-12-30,24,live_out_of_sample,0.949,2.01,3.742,7.42,GridPulse ML,43.43,0.0,54.1
 2026-12-31,24,live_out_of_sample,1.379,2.79,5.361,11.2,GridPulse ML,92.39,0.0,47.07
+2027-01-01,24,holdout_24h_bootstrap,1.467,3.02,5.361,11.2,GridPulse ML,92.39,0.0,47.07
